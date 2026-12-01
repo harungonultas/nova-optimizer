@@ -14,13 +14,17 @@ Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamal
 
 | Bölüm | Öne çıkanlar |
 | --- | --- |
-| **Format Sonrası Kurulum** | **72 uygulama ve bileşenlik** WinGet kataloğundan seçim yap. Chrome, Firefox, Steam, 7-Zip, VLC ve diğer araçları sıraya al. Kategorilere göre filtrele ya da Günlük, Oyun ve Geliştirici hazır seçimlerinden başla. |
+| **Format Sonrası Kurulum** | **75 uygulama ve bileşenlik** katalogdan seçim yap. Chrome, Firefox, Steam, 7-Zip, VLC ve diğer araçları sıraya al. Kategorilere göre filtrele ya da Günlük, Oyun ve Geliştirici hazır seçimlerinden başla. |
 | **Kişisel Format Paketi** | Program listesini, NOVA tercihlerini ve desteklenen Windows ayarlarını tek dosyada sakla. Sonraki kurulumda dosyayı aç, içeriği önizle ve hangi adımları uygulayacağını seç. |
 | **Performans Konsolu** | İşlemci, bellek ve disk etkinliğini canlı izle. En çok kaynak kullanan uygulamaları bul. **3 saniyelik hızlı** veya **30 saniyelik ayrıntılı** ölçüm al ve yaptığın değişiklikten sonra aynı koşullarda tekrar ölç. |
 | **Windows’u Sadeleştir** | Desteklenen ön yüklü uygulamaları kaldır, isteğe bağlı Windows bileşenlerini yönet ve başlangıç programlarını topluca düzenle. İşlemi onaylamadan önce etkisini ve geri dönüş yolunu gör. |
 | **Oyun Modu** | Seçtiğin güç planı ve arka plan işlemi ayarlarını oyun sırasında geçici olarak uygula. Oyun Modu’nu kapattığında NOVA önceki ayarları geri yükler. |
 | **Bakım Araçları** | Temizlenebilecek dosyaları tara, disk alanını analiz et, sürücüleri yedekle, bağlantıyı test et ve Windows onarım araçlarına eriş. |
 | **Geçmiş ve Geri Alma** | Hangi işlemin tamamlandığını, hangisinin hata verdiğini ve yeniden başlatma gerektiğinde bunu gör. Desteklenen değişiklikleri geri al veya kaldırdığın uygulamayı Store’da yeniden ara. |
+
+## Word, Excel ve PowerPoint kurulumu
+
+**Format Sonrası Kurulum → Microsoft Office** kategorisine gir. Word, Excel ve PowerPoint arasından istediklerini işaretle, lisansına uygun **Microsoft 365 Bireysel / Aile** veya **Office Ev 2024** sürümünü seç ve **Seçilenleri kur** düğmesine bas. NOVA seçimlerini tek bir Microsoft Office kurulumuna iletir. Etkinleştirme için seçtiğin sürüme ait lisans gerekir. Office seçimleri kişisel format paketine de kaydedilebilir.
 
 ## 2.7 sürümündeki yenilikler
 
@@ -40,7 +44,7 @@ Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamal
 ### Sistem gereksinimleri
 
 - **64 bit Windows 10 veya Windows 11.** Bazı Windows araçları sürüme ve kurulu bileşenlere göre değişir.
-- Toplu program kurmak için **WinGet** ve internet bağlantısı gerekir. WinGet bulunamazsa NOVA, Microsoft Store’daki Uygulama Yükleyici’ye yönlendirir.
+- WinGet kataloğu internet bağlantısı ve **WinGet** gerektirir. Microsoft Office, ayrı olarak Microsoft’un Office Deployment Tool aracıyla kurulur. WinGet bulunamazsa NOVA, Microsoft Store’daki Uygulama Yükleyici’ye yönlendirir.
 - Sürücü yükleme ve Windows bileşenlerini değiştirme gibi işlemler yönetici yetkisi ister.
 
 Performans sonucu bilgisayara ve açık uygulamalara göre değişir. Karşılaştırmayı aynı koşullarda yap. Bir uygulamayı kaldırmak yerel verilerini de silebilir. Geçmiş ekranı, hangi işlemler için geri alma veya yeniden kurma seçeneği olduğunu gösterir.

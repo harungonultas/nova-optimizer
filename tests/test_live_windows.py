@@ -54,6 +54,27 @@ class LiveWindowsTests(unittest.TestCase):
             time.sleep(0.025)
         self.fail("Timed out while waiting for the UI")
 
+    def test_office_only_setup_without_winget(self):
+        from nova import office, store
+        self.app.show("setup")
+        page = self.app.pages["setup"]
+        self.wait_for(lambda: page.available)
+        page.category.set("Microsoft Office")
+        page.query.set("")
+        self.assertEqual({row[2] for row in page.visible}, set(office.APPS))
+        page._winget_status(False)
+        page._apply_selection({"Office.Word", "Office.PowerPoint"})
+        page.office_product.set("Office Ev 2024")
+        self.assertTrue(page.office_row.winfo_manager())
+        self.assertEqual(page.install_button.cget("state"), "normal")
+        with patch("nova.pages.setup.confirm", return_value=True), patch.object(office, "install", return_value=(0, "")) as install:
+            page.install_button.invoke()
+            self.wait_for(lambda: not page.busy)
+            self.assertEqual(install.call_args.args[:2], (["Office.Word", "Office.PowerPoint"], "Home2024Retail"))
+            self.assertEqual(store.config.get("setup_queue")["pending"], [])
+        page.category.set("Tüm kategoriler")
+        page._apply_selection(set())
+
     def test_setup_search_and_back(self):
         app = self.app
         app.show("dash")

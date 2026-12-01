@@ -6,7 +6,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from .. import store, util
+from .. import office, store, util
 from ..theme import C, I, ui
 from ..widgets import DetailPane, NestedScrollFrame, confirm, option_menu
 from .apps import winget_ok
@@ -46,7 +46,36 @@ NO_APPLICABLE_UPGRADE = 0x8A15002B
 REBOOT_REQUIRED = 0x8A150109
 
 
-def install_packages(packages, run, progress, cancelled=None, checkpoint=None):
+def install_packages(packages, run, progress, cancelled=None, checkpoint=None, product=office.DEFAULT_PRODUCT):
+    office_packages = [(name, key) for name, key in packages if key in office.APPS]
+    regular = [(name, key) for name, key in packages if key not in office.APPS]
+    if not office_packages:
+        return install_winget(regular, run, progress, cancelled, checkpoint)
+    results = []
+    if not cancelled or not cancelled():
+        progress(0, "Microsoft Office")
+        rc, output = office.install([key for _, key in office_packages], product, run)
+        ok = rc in (0, 3010)
+        status = "Kuruldu" if rc == 0 else "Yeniden başlatma gerekiyor" if rc == 3010 else (
+            f"Office kurulamadı ({rc}). {output[-260:]}")
+        for name, key in office_packages:
+            results.append((name, status))
+            if checkpoint:
+                checkpoint(key, ok, status)
+        if rc == 3010:
+            return results
+    else:
+        return [("Kurulum sırası", "Durduruldu.")]
+    if regular:
+        def advance(fraction, name):
+            progress((len(office_packages) + fraction * len(regular)) / len(packages), name)
+        results.extend(install_winget(regular, run, advance, cancelled, checkpoint))
+    else:
+        progress(1, "Office kurulumu sonuçlandı")
+    return results
+
+
+def install_winget(packages, run, progress, cancelled=None, checkpoint=None):
     results = []
     for index, (name, package_id) in enumerate(packages):
         if cancelled and cancelled():
@@ -110,6 +139,10 @@ class SetupPage(Page):
                    for name in PROFILES] + [("Seçimi temizle", lambda: self._apply_selection(set()))], top=8)
         d.buttons([("Görünenleri seç", self._select_visible), ("Seçimi kaydet", self._save_selection),
                    ("Seçim dosyasını aç", self._load_selection)], top=8)
+        self.office_row = d.frame(6)
+        self.office_product = tk.StringVar(master=self, value=next(iter(office.PRODUCTS)))
+        ctk.CTkLabel(self.office_row, text="Office lisansın", text_color=C.fg2).pack(side="left", padx=6)
+        option_menu(self.office_row, variable=self.office_product, values=list(office.PRODUCTS), width=220).pack(side="left")
         self.count = d.p("", C.mut, 9)
 
         self.detail = d
@@ -176,9 +209,15 @@ class SetupPage(Page):
         return {package_id for package_id, box in self.selection.items() if box.get()}
 
     def _update_count(self):
-        count = len(self._selected_ids())
+        selected = self._selected_ids()
+        count = len(selected)
+        if selected & office.APPS.keys():
+            if not self.office_row.winfo_manager():
+                self.office_row.pack(before=self.count, fill="x", padx=28, pady=4)
+        else:
+            self.office_row.pack_forget()
         self.count.configure(text=f"{len(self.visible)} gösteriliyor · {count} seçili")
-        self.install_button.configure(state="normal" if self.available and count and not self.busy else "disabled")
+        self.install_button.configure(state="normal" if count and (self.available or selected <= office.APPS.keys()) and not self.busy else "disabled")
 
     def _apply_selection(self, package_ids, replace=True):
         for package_id, box in self.selection.items():
@@ -252,7 +291,7 @@ class SetupPage(Page):
         queue = store.config.get("setup_queue") or {}
         pending = [key for key in queue.get("pending", []) if key in PACKAGE_IDS]
         finished = len(queue.get("done", []))
-        self.resume_button.configure(state="normal" if pending and self.available and not self.busy else "disabled")
+        self.resume_button.configure(state="normal" if pending and (self.available or set(pending) <= office.APPS.keys()) and not self.busy else "disabled")
         description = f"Son kurulum · {finished} tamamlandı · {len(pending)} kaldı" if queue else ""
         if pending:
             names = [name for _, name, key in CATALOG if key in pending]
@@ -278,12 +317,19 @@ class SetupPage(Page):
         old_pending = self._queue_info()
         if resume is None and old_pending:
             names += "\nYeni seçim, önceki yarım kalan sıranın yerini alacak."
+        product = office.PRODUCTS[self.office_product.get()]
+        if resume is not None:
+            product = (store.config.get("setup_queue") or {}).get("office_product", product)
+        terms = "Başlatarak seçilen paketlerin lisans koşullarını kabul edersin."
+        if selected & office.APPS.keys():
+            edition = next((label for label, value in office.PRODUCTS.items() if value == product), "")
+            terms = f"Office sürümü · {edition}. Microsoft yükleyicisi açılır. Etkinleştirme için eşleşen lisans gerekir. " + terms
         if not confirm(self.app, "Uygulama kurulumu",
-                       f"{len(packages)} paket: {names}\n\nSeçimlerin WinGet üzerinden indirilir. Başlatarak paket ve kaynak koşullarını kabul edersin.",
+                       f"{len(packages)} paket: {names}\n\n{terms}",
                        "Kurulumu başlat"):
             return
         queue = dict(store.config.get("setup_queue") or {}) if resume is not None else {
-            "pending": [key for _, key in packages], "done": []}
+            "pending": [key for _, key in packages], "done": [], "office_product": product}
         try:
             store.config.set("setup_queue", queue)
         except OSError as exc:
@@ -298,7 +344,7 @@ class SetupPage(Page):
             self.app.post(self._queue_info)
 
         self._start("Uygulama kurulumu",
-                    lambda job: install_packages(packages, util.run, job.progress, job.cancelled, checkpoint),
+                    lambda job: install_packages(packages, util.run, job.progress, job.cancelled, checkpoint, product),
                     cancellable=True)
 
     def _restore_drivers(self):
