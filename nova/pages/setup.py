@@ -1,0 +1,309 @@
+"""Format sonrası Windows ayarları ve seçili uygulamaların kurulumu."""
+import json
+import os
+import tkinter as tk
+from tkinter import filedialog
+
+import customtkinter as ctk
+
+from .. import store, util
+from ..theme import C, I, ui
+from ..widgets import DetailPane, NestedScrollFrame, confirm
+from .apps import winget_ok
+from .base import Page
+
+from .setup_catalog import CATALOG, PROFILES
+
+ALL_CATEGORIES = "Tüm kategoriler"
+CATEGORIES = (ALL_CATEGORIES, *dict.fromkeys(group for group, _, _ in CATALOG))
+PACKAGE_IDS = {package_id for _, _, package_id in CATALOG}
+MAX_PROFILE_BYTES = 16_384
+
+
+def matching_packages(query, category):
+    words = query.lower().replace("ı", "i").split()
+    return [entry for entry in CATALOG
+            if (category == ALL_CATEGORIES or category == entry[0])
+            and all(word in " ".join(entry).lower().replace("ı", "i") for word in words)]
+
+
+def read_selection(path):
+    with open(path, "rb") as stream:
+        content = stream.read(MAX_PROFILE_BYTES + 1)
+    if len(content) > MAX_PROFILE_BYTES:
+        raise ValueError("Seçim dosyası çok büyük.")
+    data = json.loads(content.decode("utf-8-sig"))
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("packages"), list):
+        raise ValueError("NOVA seçim dosyası bekleniyor.")
+    if any(not isinstance(item, str) for item in data["packages"]):
+        raise ValueError("Paket kimlikleri metin olmalı.")
+    requested = set(data["packages"])
+    return requested & PACKAGE_IDS, requested - PACKAGE_IDS
+
+
+ALREADY_PRESENT = {0x8A150061, 0x8A15010D, 0x8A15010E}
+NO_APPLICABLE_UPGRADE = 0x8A15002B
+REBOOT_REQUIRED = 0x8A150109
+
+
+def install_packages(packages, run, progress, cancelled=None):
+    results = []
+    for index, (name, package_id) in enumerate(packages):
+        if cancelled and cancelled():
+            results.append(("Kurulum sırası", f"Durduruldu. {len(packages) - index} paket başlatılmadı."))
+            return results
+        progress(index / len(packages), name)
+        command = ["winget", "install", "--id", package_id, "--exact", "--source", "winget", "--silent",
+                   "--no-upgrade", "--accept-package-agreements", "--accept-source-agreements",
+                   "--disable-interactivity"]
+        rc, output = run(command, timeout=900)
+        code = rc & 0xFFFFFFFF
+        if rc == 0:
+            status = "Kuruldu"
+        elif code in ALREADY_PRESENT:
+            status = "Zaten kurulu"
+        elif code == NO_APPLICABLE_UPGRADE:
+            status = "Atlandı: uygulanabilir güncelleme yok"
+        elif code in (3010, REBOOT_REQUIRED):
+            status = "Yeniden başlatma gerekiyor"
+        elif code == 0x8A15010A:
+            status = "Kurulum için önce Windows’u yeniden başlat"
+        elif rc == -1:
+            status = output or "WinGet çalıştırılamadı"
+        else:
+            status = f"Başarısız (0x{code:08X})"
+            if output:
+                status += f" · {output[-260:].strip()}"
+        results.append((name, status))
+    progress(1.0, "Kurulum tamamlandı")
+    return results
+
+
+class SetupPage(Page):
+    key = "setup"
+    title = "Format Sonrası Kurulum"
+    glyph = I.info
+
+    def __init__(self, master, app):
+        super().__init__(master, app)
+        d = DetailPane(self, app)
+        d.pack(fill="both", expand=True)
+        self.busy = False
+        self.available = False
+        d.h1(self.title, f"{len(CATALOG)} uygulama ve bileşen arasından seçim yapıp tek sıra halinde kur.")
+        d.buttons([("Kişisel Format Paketi", lambda: app.show("format-plan")),
+                   ("Windows’u Sadeleştir", lambda: app.show("simplify"))], top=8)
+        toolbar = d.frame()
+        toolbar.grid_columnconfigure(0, weight=1)
+        self.query = tk.StringVar(master=self)
+        self.category = tk.StringVar(master=self, value=ALL_CATEGORIES)
+        search = ctk.CTkEntry(toolbar, textvariable=self.query, placeholder_text="Program veya paket kimliği ara")
+        search.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        ctk.CTkOptionMenu(toolbar, variable=self.category, values=list(CATEGORIES), width=178).grid(row=0, column=1)
+        d.buttons([(name, lambda name=name: self._apply_selection(PROFILES[name], replace=False))
+                   for name in PROFILES] + [("Seçimi temizle", lambda: self._apply_selection(set()))], top=8)
+        d.buttons([("Görünenleri seç", self._select_visible), ("Seçimi kaydet", self._save_selection),
+                   ("Seçim dosyasını aç", self._load_selection)], top=8)
+        self.count = d.p("", C.mut, 9)
+
+        self.detail = d
+        catalog = self.catalog = NestedScrollFrame(d.frame(6), d, height=260, fg_color=C.card, corner_radius=8)
+        catalog.pack(fill="x")
+        catalog.grid_columnconfigure(0, weight=1)
+        self.sections = {}
+        self.selection = {}
+        for group in CATEGORIES[1:]:
+            section = ctk.CTkFrame(catalog, fg_color="transparent")
+            section.grid_columnconfigure((0, 1), weight=1, uniform="package")
+            heading = ctk.CTkLabel(section, text=group, font=ui(10, "bold"), text_color=C.acc, anchor="w")
+            heading.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(2, 5))
+            divider = ctk.CTkFrame(section, height=1, fg_color=C.line)
+            divider.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 4))
+            self.sections[group] = section
+        for group, name, package_id in CATALOG:
+            self.selection[package_id] = ctk.CTkCheckBox(
+                self.sections[group], text=name, font=ui(10), fg_color=C.acc, command=self._update_count
+            )
+        self.empty = ctk.CTkLabel(catalog, text="Aramana uyan program bulunamadı.", text_color=C.mut, font=ui(10))
+        self.query.trace_add("write", self._filter)
+        self.category.trace_add("write", self._filter)
+
+        self.install_button, _ = d.buttons([
+            ("Seçilenleri kur", self._install, "primary"),
+            ("Uygulama Yükleyici", lambda: self._open("ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1")),
+        ], top=10)
+        self.status = d.p("WinGet denetleniyor…", C.mut, 9)
+        self.results = d.output(150)
+        d.h2("Windows ve sürücüler")
+        d.buttons([("Windows Update", lambda: self._open("ms-settings:windowsupdate")),
+                   ("Etkinleştirme", lambda: self._open("ms-settings:activation"))])
+        d.buttons([("Güvenlik denetimi", lambda: app.show("security")),
+                   ("Geri yükleme noktası", lambda: app.show("repair", "restore"))], top=8)
+        d.buttons([("Sürücü yedeği al", lambda: app.show("hardware", "backup")),
+                   ("Yedekten sürücü yükle", self._restore_drivers)], top=8)
+        self._filter()
+
+    def _filter(self, *_):
+        self.visible = matching_packages(self.query.get(), self.category.get())
+        for box in self.selection.values():
+            box.grid_remove()
+        self.empty.grid_remove()
+        matches = {}
+        for group, _, package_id in self.visible:
+            matches.setdefault(group, []).append(package_id)
+        if not matches:
+            self.empty.grid(row=0, column=0, pady=18)
+        for row, (group, section) in enumerate(self.sections.items()):
+            package_ids = matches.get(group)
+            if not package_ids:
+                section.grid_remove()
+                continue
+            section.grid(row=row, column=0, sticky="ew", padx=6, pady=(6, 10))
+            for index, package_id in enumerate(package_ids):
+                self.selection[package_id].grid(row=2 + index // 2, column=index % 2, sticky="w", padx=10, pady=5)
+        self._update_count()
+
+    def _selected_ids(self):
+        return {package_id for package_id, box in self.selection.items() if box.get()}
+
+    def _update_count(self):
+        count = len(self._selected_ids())
+        self.count.configure(text=f"{len(self.visible)} gösteriliyor · {count} seçili")
+        self.install_button.configure(state="normal" if self.available and count and not self.busy else "disabled")
+
+    def _apply_selection(self, package_ids, replace=True):
+        for package_id, box in self.selection.items():
+            if package_id in package_ids:
+                box.select()
+            elif replace:
+                box.deselect()
+        self._update_count()
+
+    def _select_visible(self):
+        if len(self.visible) == len(CATALOG):
+            self.status.configure(text="Toplu seçim için önce kategori seç veya arama yap.")
+            return
+        self._apply_selection({package_id for _, _, package_id in self.visible}, replace=False)
+
+    def _save_selection(self):
+        selected = self._selected_ids()
+        if not selected:
+            self.status.configure(text="Kaydetmek için en az bir uygulama seç.")
+            return
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".json",
+                                            initialfile="nova-secimler.json", filetypes=[("NOVA seçimi", "*.json")])
+        if path:
+            try:
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump({"version": 1, "packages": sorted(selected)}, stream, indent=2)
+                self.status.configure(text=f"{len(selected)} seçim kaydedildi.")
+            except OSError as exc:
+                self.status.configure(text=f"Seçim kaydedilemedi: {exc}")
+
+    def _load_selection(self):
+        path = filedialog.askopenfilename(parent=self, filetypes=[("NOVA seçimi", "*.json")])
+        if path:
+            try:
+                known, unknown = read_selection(path)
+                if not known:
+                    self.status.configure(text="Dosyada katalogla eşleşen uygulama yok. Seçimin korundu.")
+                    return
+                self._apply_selection(known)
+                suffix = f" Katalog dışındaki {len(unknown)} paket atlandı." if unknown else ""
+                self.status.configure(text=f"{len(known)} seçim yüklendi.{suffix}")
+            except (OSError, ValueError) as exc:
+                self.status.configure(text=f"Seçim dosyası açılamadı: {exc}")
+
+    def on_show(self):
+        super().on_show()
+        if not self.busy:
+            self._check_winget()
+
+    def _check_winget(self):
+        self.available = False
+        self._update_count()
+        self.app.bg(winget_ok, self._winget_status)
+
+    def _winget_status(self, available):
+        if self.busy:
+            return
+        self.status.configure(text="WinGet hazır. Kurulacak uygulamaları seç." if available else
+                              "WinGet bulunamadı. Uygulama Yükleyici’yi Microsoft Store’dan yükle veya güncelle.")
+        self.available = available
+        self._update_count()
+
+    def _open(self, target):
+        try:
+            os.startfile(target)
+        except OSError as exc:
+            self.app.log(f"Windows bağlantısı açılamadı: {exc}", "warn")
+
+    def _install(self):
+        selected = self._selected_ids()
+        packages = [(name, package_id) for _, name, package_id in CATALOG if package_id in selected]
+        if self.busy or not packages:
+            if not self.busy:
+                self.status.configure(text="En az bir uygulama seç.")
+            return
+        names = ", ".join(name for name, _ in packages[:10])
+        if len(packages) > 10:
+            names += f" ve {len(packages) - 10} uygulama daha"
+        if not confirm(self.app, "Uygulama kurulumu",
+                       f"{len(packages)} paket: {names}\n\nSeçimlerin WinGet üzerinden indirilir. Başlatarak paket ve kaynak koşullarını kabul edersin.",
+                       "Kurulumu başlat"):
+            return
+        self._start("Uygulama kurulumu",
+                    lambda job: install_packages(packages, util.run, job.progress, job.cancelled),
+                    cancellable=True)
+
+    def _restore_drivers(self):
+        if self.busy:
+            return
+        if not self.app.admin:
+            self.app.log("Sürücü yüklemek için NOVA’yı yönetici olarak aç.", "warn")
+            return
+        folder = filedialog.askdirectory(parent=self, title="Bu bilgisayardan alınan sürücü yedeğini seç")
+        if not folder or not confirm(self.app, "Sürücü yedeğini yükle",
+                                    f"Yalnızca bu bilgisayara ait ve güvendiğin bir yedek seç. Windows eşleşen sürücüleri değerlendirir.\n\n{folder}",
+                                    "Sürücüleri yükle"):
+            return
+
+        def restore(job):
+            system_root = os.environ.get("SystemRoot", r"C:\Windows")
+            tool = os.path.join(system_root, "System32", "pnputil.exe")
+            job.progress(0, "Sürücü yedeği")
+            rc, output = util.run([tool, "/add-driver", os.path.join(folder, "*.inf"), "/subdirs", "/install"], timeout=600)
+            if rc == 3010:
+                status = "Yeniden başlatma gerekiyor"
+            else:
+                status = "Tamamlandı" if rc == 0 else f"Çıkış kodu {rc}. Bazı sürücüler eklenmiş olabilir."
+            return [("Sürücü yedeği", f"{status}\n{output[-1800:]}")]
+
+        self._start("Sürücü yedeğini yükleme", restore)
+
+    def _start(self, title, work, cancellable=False):
+        self.busy = True
+        self.results.clear()
+        self.install_button.configure(state="disabled")
+        hint = ("Durdurursan sıradaki paketler başlatılmaz."
+                if cancellable else "NOVA’yı açık tut.")
+        self.status.configure(text=f"{title} sürüyor. {hint}")
+        job = self.app.jobs.start(title, cancellable)
+
+        def finish(rows):
+            job.finish()
+            self.busy = False
+            for name, result in rows:
+                self.results.write(f"{name} · {result}")
+            self._check_winget()
+
+        def execute():
+            rows = work(job)
+            try:
+                store.history.add(title, "\n".join(f"{name}: {result}" for name, result in rows),
+                                  tag="maintenance:setup")
+            except OSError as exc:
+                rows.append(("Geçmiş", f"Sonuçlar geçmişe yazılamadı: {exc}"))
+            return rows
+
+        self.app.bg(execute, finish, lambda exc: finish([(title, f"Hata: {exc}")]))
