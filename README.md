@@ -1,19 +1,48 @@
 # NOVA Optimizer
 
-Windows için format sonrası kurulum, performans ölçümü ve bakım uygulaması.
+**Windows’u kur, düzenle ve yaptığın değişikliğin etkisini gör.**
 
-- WinGet ile seçilen programları toplu kurar ve kişisel format paketlerini saklar.
-- Canlı kaynak kullanımı ve önce–sonra ölçümleri sunar.
-- Başlangıç programlarını, desteklenen Windows öğelerini ve temizlik hedeflerini yönetir.
-- Bakım sonuçlarını Geçmiş’e yazar ve desteklenen değişiklikleri geri alabilir.
+Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamaları bulmak ve hangi işlemin bilgisayarı yavaşlattığını anlamak zaman alıyor. NOVA, program kurulumunu, performans ölçümünü ve Windows bakımını tek bir masaüstü uygulamasında topluyor.
 
-## Kullanım
+[**⬇ NOVA Optimizer’ı indir (.exe)**](https://github.com/harungonultas/nova-optimizer/releases/latest/download/NOVA_Optimizer_v2.exe) · [Sürüm notları](https://github.com/harungonultas/nova-optimizer/releases) · [Hata veya öneri gönder](https://github.com/harungonultas/nova-optimizer/issues/new)
 
-Yayınlanan sürümün EXE dosyasını GitHub deponun **Releases** bölümünden edin. Sistem genelinde değişiklik yapan araçlar yönetici izni gerektirir. WinGet ile uygulama kurulumu için Windows Uygulama Yükleyici gerekir.
+![NOVA Performans Konsolu. Canlı kaynak grafikleri, önce–sonra karşılaştırması ve Oyun Modu.](docs/nova-performans-konsolu.png)
 
-## Kaynaktan çalıştırma ve derleme
+*Ekran görüntüsü NOVA’nın arayüzünü örnek ölçüm verileriyle gösterir.*
 
-Windows PowerShell’de, Python 3.12 ile depo klasöründen çalıştır:
+## NOVA ile neler yapabilirsin?
+
+| Bölüm | Öne çıkanlar |
+| --- | --- |
+| **Format Sonrası Kurulum** | **72 uygulama ve bileşenlik** WinGet kataloğundan seçim yap. Chrome, Firefox, Steam, 7-Zip, VLC ve diğer araçları sıraya al. Kategorilere göre filtrele ya da Günlük, Oyun ve Geliştirici hazır seçimlerinden başla. |
+| **Kişisel Format Paketi** | Program listesini, NOVA tercihlerini ve desteklenen Windows ayarlarını tek dosyada sakla. Sonraki kurulumda dosyayı aç, içeriği önizle ve hangi adımları uygulayacağını seç. |
+| **Performans Konsolu** | İşlemci, bellek ve disk etkinliğini canlı izle. En çok kaynak kullanan uygulamaları bul. **3 saniyelik hızlı** veya **30 saniyelik ayrıntılı** ölçüm al ve yaptığın değişiklikten sonra aynı koşullarda tekrar ölç. |
+| **Windows’u Sadeleştir** | Desteklenen ön yüklü uygulamaları kaldır, isteğe bağlı Windows bileşenlerini yönet ve başlangıç programlarını topluca düzenle. İşlemi onaylamadan önce etkisini ve geri dönüş yolunu gör. |
+| **Oyun Modu** | Seçtiğin güç planı ve arka plan işlemi ayarlarını oyun sırasında geçici olarak uygula. Oyun Modu’nu kapattığında NOVA önceki ayarları geri yükler. |
+| **Bakım Araçları** | Temizlenebilecek dosyaları tara, disk alanını analiz et, sürücüleri yedekle, bağlantıyı test et ve Windows onarım araçlarına eriş. |
+| **Geçmiş ve Geri Alma** | Hangi işlemin tamamlandığını, hangisinin hata verdiğini ve yeniden başlatma gerektiğinde bunu gör. Desteklenen değişiklikleri geri al veya kaldırdığın uygulamayı Store’da yeniden ara. |
+
+## İlk kullanım
+
+1. [Son sürümün EXE dosyasını indir](https://github.com/harungonultas/nova-optimizer/releases/latest/download/NOVA_Optimizer_v2.exe) ve aç.
+2. Yeni bir Windows kurulumundaysan **Format Sonrası Kurulum** ekranına gir. Programları seçip **Seçilenleri kur** düğmesini kullan.
+3. Bilgisayar yavaşsa **Hızlandırma → Ayrıntılı ölçüm** ile başla. Bir değişiklik uyguladıktan sonra aynı uygulamalar açıkken tekrar ölç.
+4. **Bakım Araçları** bölümünden sadeleştirme, temizlik ve geçmiş ekranlarına eriş. Önceki ekrana dönmek için **‹ Geri** veya **Alt + Sol Ok** kullan.
+
+### Sistem gereksinimleri
+
+- **64 bit Windows 10 veya Windows 11.** Bazı Windows araçları sürüme ve kurulu bileşenlere göre değişir.
+- Toplu program kurmak için **WinGet** ve internet bağlantısı gerekir. WinGet bulunamazsa NOVA, Microsoft Store’daki Uygulama Yükleyici’ye yönlendirir.
+- Sürücü yükleme ve Windows bileşenlerini değiştirme gibi işlemler yönetici yetkisi ister.
+
+Performans sonucu bilgisayara ve açık uygulamalara göre değişir. Karşılaştırmayı aynı koşullarda yap. Bir uygulamayı kaldırmak yerel verilerini de silebilir. Geçmiş ekranı, hangi işlemler için geri alma veya yeniden kurma seçeneği olduğunu gösterir.
+
+## Geliştiriciler için
+
+<details>
+<summary>Kaynaktan çalıştırma ve EXE derleme</summary>
+
+Windows PowerShell’de depo klasöründen, Python 3.12 ile çalıştır:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -21,19 +50,14 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main.py --no-admin
 ```
 
-EXE derlemek için:
+EXE’yi derlemek için:
 
 ```powershell
 .\build.ps1
 ```
 
-Çıktı: `dist\NOVA_Optimizer_v2.exe`.
+Çıktı `dist\NOVA_Optimizer_v2.exe` dosyasına yazılır. Yeni bir sürüm hazırlarken `nova/__init__.py` ve `version_info.txt` içindeki sürümleri birlikte güncelle ve derlenen EXE’yi GitHub Releases’e ekle.
 
-## Yeni sürüm hazırlama
+</details>
 
-1. Kod değişikliklerini doğrula ve Git’e kaydet.
-2. Uygulama sürümünü `nova/__init__.py` ve `version_info.txt` dosyalarında birlikte güncelle.
-3. EXE’yi derle ve sürüm numarasını doğrula.
-4. Kaynak kodu GitHub’a gönder. İndirilebilir EXE için ilgili commit’e `vX.Y.Z` etiketiyle bir **Release** oluştur, sürüm notunu yaz ve EXE’yi ekle.
-
-Yerel ayarlar ve geçmiş Windows kullanıcı profilinde tutulur. Uygulamanın **Ayarlar → Güncellemeler** ekranı, bir yayın deposu girildiğinde GitHub’daki son sürümü denetler.
+NOVA’yı denediysen hangi Windows sürümünde kullandığını ve işine en çok yarayan özelliği paylaş. Bir sorunla karşılaşırsan, tekrarlama adımlarını bir GitHub kaydına ekleyebilirsin. [Geri bildirim gönder](https://github.com/harungonultas/nova-optimizer/issues/new)
