@@ -394,7 +394,7 @@ class App(ctk.CTk):
         wrapper = ctk.CTkFrame(master, fg_color="transparent", height=48)
         wrapper.pack(fill="x", padx=8, pady=2)
         wrapper.pack_propagate(False)
-        item = ctk.CTkButton(wrapper, text=f"         {label}", font=ui(12), height=48, corner_radius=6,
+        item = ctk.CTkButton(wrapper, text=f"         {label}", font=ui(11 if key == "setup" else 12), height=48, corner_radius=6,
                              fg_color="transparent", hover_color=C.sel, text_color=C.fg,
                              anchor="w", border_spacing=8, command=command)
         item.pack(fill="both", expand=True)
