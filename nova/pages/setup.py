@@ -8,7 +8,7 @@ import customtkinter as ctk
 
 from .. import store, util
 from ..theme import C, I, ui
-from ..widgets import DetailPane, NestedScrollFrame, confirm
+from ..widgets import DetailPane, NestedScrollFrame, confirm, option_menu
 from .apps import winget_ok
 from .base import Page
 
@@ -46,7 +46,7 @@ NO_APPLICABLE_UPGRADE = 0x8A15002B
 REBOOT_REQUIRED = 0x8A150109
 
 
-def install_packages(packages, run, progress, cancelled=None):
+def install_packages(packages, run, progress, cancelled=None, checkpoint=None):
     results = []
     for index, (name, package_id) in enumerate(packages):
         if cancelled and cancelled():
@@ -75,6 +75,12 @@ def install_packages(packages, run, progress, cancelled=None):
             if output:
                 status += f" · {output[-260:].strip()}"
         results.append((name, status))
+        complete = rc == 0 or code in ALREADY_PRESENT | {NO_APPLICABLE_UPGRADE, 3010, REBOOT_REQUIRED}
+        if checkpoint:
+            checkpoint(package_id, complete, status)
+        if code in (3010, REBOOT_REQUIRED, 0x8A15010A):
+            progress((index + 1) / len(packages), "Yeniden başlatma bekleniyor")
+            return results
     progress(1.0, "Kurulum tamamlandı")
     return results
 
@@ -99,7 +105,7 @@ class SetupPage(Page):
         self.category = tk.StringVar(master=self, value=ALL_CATEGORIES)
         search = ctk.CTkEntry(toolbar, textvariable=self.query, placeholder_text="Program veya paket kimliği ara")
         search.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        ctk.CTkOptionMenu(toolbar, variable=self.category, values=list(CATEGORIES), width=178).grid(row=0, column=1)
+        option_menu(toolbar, variable=self.category, values=list(CATEGORIES), width=178).grid(row=0, column=1)
         d.buttons([(name, lambda name=name: self._apply_selection(PROFILES[name], replace=False))
                    for name in PROFILES] + [("Seçimi temizle", lambda: self._apply_selection(set()))], top=8)
         d.buttons([("Görünenleri seç", self._select_visible), ("Seçimi kaydet", self._save_selection),
@@ -132,6 +138,9 @@ class SetupPage(Page):
             ("Seçilenleri kur", self._install, "primary"),
             ("Uygulama Yükleyici", lambda: self._open("ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1")),
         ], top=10)
+        self.resume_button, = d.buttons([("Kalan kurulumu sürdür", self._resume)], top=6)
+        self.queue_summary = d.p("", C.fg2, 9)
+        self._queue_info()
         self.status = d.p("WinGet denetleniyor…", C.mut, 9)
         self.results = d.output(150)
         d.h2("Windows ve sürücüler")
@@ -230,6 +239,7 @@ class SetupPage(Page):
         self.status.configure(text="WinGet hazır. Kurulacak uygulamaları seç." if available else
                               "WinGet bulunamadı. Uygulama Yükleyici’yi Microsoft Store’dan yükle veya güncelle.")
         self.available = available
+        self._queue_info()
         self._update_count()
 
     def _open(self, target):
@@ -238,8 +248,25 @@ class SetupPage(Page):
         except OSError as exc:
             self.app.log(f"Windows bağlantısı açılamadı: {exc}", "warn")
 
-    def _install(self):
-        selected = self._selected_ids()
+    def _queue_info(self):
+        queue = store.config.get("setup_queue") or {}
+        pending = [key for key in queue.get("pending", []) if key in PACKAGE_IDS]
+        finished = len(queue.get("done", []))
+        self.resume_button.configure(state="normal" if pending and self.available and not self.busy else "disabled")
+        description = f"Son kurulum · {finished} tamamlandı · {len(pending)} kaldı" if queue else ""
+        if pending:
+            names = [name for _, name, key in CATALOG if key in pending]
+            description += "\nBekleyenler · " + ", ".join(names[:4])
+            if len(names) > 4:
+                description += f" ve {len(names)-4} program daha"
+        self.queue_summary.configure(text=description)
+        return pending
+
+    def _resume(self):
+        self._install(set(self._queue_info()))
+
+    def _install(self, resume=None):
+        selected = self._selected_ids() if resume is None else resume
         packages = [(name, package_id) for _, name, package_id in CATALOG if package_id in selected]
         if self.busy or not packages:
             if not self.busy:
@@ -248,12 +275,30 @@ class SetupPage(Page):
         names = ", ".join(name for name, _ in packages[:10])
         if len(packages) > 10:
             names += f" ve {len(packages) - 10} uygulama daha"
+        old_pending = self._queue_info()
+        if resume is None and old_pending:
+            names += "\nYeni seçim, önceki yarım kalan sıranın yerini alacak."
         if not confirm(self.app, "Uygulama kurulumu",
                        f"{len(packages)} paket: {names}\n\nSeçimlerin WinGet üzerinden indirilir. Başlatarak paket ve kaynak koşullarını kabul edersin.",
                        "Kurulumu başlat"):
             return
+        queue = dict(store.config.get("setup_queue") or {}) if resume is not None else {
+            "pending": [key for _, key in packages], "done": []}
+        try:
+            store.config.set("setup_queue", queue)
+        except OSError as exc:
+            self.status.configure(text=f"Kurulum sırası kaydedilemedi: {exc}")
+            return
+
+        def checkpoint(key, complete, status):
+            if complete:
+                queue["pending"] = [item for item in queue["pending"] if item != key]
+                queue["done"] = [*queue["done"], key]
+            store.config.set("setup_queue", dict(queue))
+            self.app.post(self._queue_info)
+
         self._start("Uygulama kurulumu",
-                    lambda job: install_packages(packages, util.run, job.progress, job.cancelled),
+                    lambda job: install_packages(packages, util.run, job.progress, job.cancelled, checkpoint),
                     cancellable=True)
 
     def _restore_drivers(self):
@@ -283,6 +328,8 @@ class SetupPage(Page):
 
     def _start(self, title, work, cancellable=False):
         self.busy = True
+        self._queue_info()
+        self.app.set_system_status("İşlem sürüyor", C.warn)
         self.results.clear()
         self.install_button.configure(state="disabled")
         hint = ("Durdurursan sıradaki paketler başlatılmaz."
@@ -295,6 +342,7 @@ class SetupPage(Page):
             self.busy = False
             for name, result in rows:
                 self.results.write(f"{name} · {result}")
+            self.app.set_system_status("Son işlem kaydedildi", C.fg2)
             self._check_winget()
 
         def execute():

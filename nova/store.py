@@ -16,6 +16,7 @@ LOG_PATH = os.path.join(APPDIR, "nova.log")
 
 DEFAULTS = {
     "accent": "Amber",
+    "update_repo": "harungonultas/nova-optimizer",
     "restore_point_auto": True,
     "log_to_file": True,
     "minimize_to_tray": True,

@@ -114,6 +114,7 @@ class DiagnosticsPage(ListDetailPage):
         return util.ps_json(BOOT_PS, 60), util.ps_json(SLOW_PS, 60)
 
     def _boot(self, d, data):
+        d.buttons([("Başlangıç uygulamalarını yönet", lambda: self.app.show("startup"))])
         boots, slow = data
         if not boots:
             d.note("Açılış kaydı okunamadı. Yönetici izni gerekir ya da Windows bu günlüğü tutmuyor.", "warn")

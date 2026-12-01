@@ -1,13 +1,13 @@
 """İsteğe bağlı performans ölçümü ve karşılaştırma."""
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from collections import defaultdict
 from statistics import mean
 
 import psutil
 
-from .. import util
+from .. import store, util
 from ..theme import I
 from ..widgets import DetailPane
 from .base import Page
@@ -28,6 +28,7 @@ class Snapshot:
     samples: int = 1
     disk_mbps: float | None = None
     cpu_series: tuple = ()
+    captured: str = ""
 
 
 def _process_sample():
@@ -92,7 +93,8 @@ def measure_performance(duration=3, job=None):
     memory = psutil.virtual_memory()
     disk = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
     return Snapshot(mean(readings), memory.percent, memory.available, disk.total, disk.free, top_cpu, top_memory,
-                    duration, max(readings), sum(value >= 80 for value in readings), len(readings), disk_rate, tuple(readings))
+                    duration, max(readings), sum(value >= 80 for value in readings), len(readings), disk_rate, tuple(readings),
+                    time.strftime("%d.%m.%Y %H:%M"))
 
 
 class PerformancePage(Page):
@@ -105,6 +107,15 @@ class PerformancePage(Page):
         self.detail = DetailPane(self, app)
         self.detail.pack(fill="both", expand=True)
         self.baselines = {}
+        for duration in (3, 30):
+            raw = store.config.get(f"baseline_{duration}")
+            if isinstance(raw, dict):
+                try:
+                    snapshot = Snapshot(**raw)
+                    if snapshot.duration == duration and isinstance(snapshot.cpu, (int, float)):
+                        self.baselines[duration] = snapshot
+                except TypeError:
+                    pass
         self.current = None
         self.busy = False
         self.error = ""
@@ -125,7 +136,8 @@ class PerformancePage(Page):
         self.busy = False
         if result is not None:
             self.current = result
-            self.baselines.setdefault(result.duration, result)
+            if result.duration not in self.baselines:
+                self._save_baseline(result)
         self._render()
 
     def _failed(self, exc):
@@ -134,8 +146,15 @@ class PerformancePage(Page):
         self._render()
 
     def _reset_baseline(self):
-        self.baselines[self.current.duration] = self.current
+        self._save_baseline(self.current)
         self._render()
+
+    def _save_baseline(self, result):
+        self.baselines[result.duration] = result
+        try:
+            store.config.set(f"baseline_{result.duration}", asdict(result))
+        except OSError as exc:
+            self.error = f"Başlangıç ölçümü diske yazılamadı: {exc}"
 
     def _render(self):
         d = self.detail
@@ -153,6 +172,9 @@ class PerformancePage(Page):
         if self.error:
             d.note(self.error, "warn")
         if not self.current:
+            for duration, snapshot in self.baselines.items():
+                d.p(f"Kayıtlı başlangıç · {duration} sn · {snapshot.captured}")
+            d.buttons([("Bilgisayar geç açılıyor", lambda: self.app.show("diag", "boot"))])
             return
 
         now = self.current
@@ -166,7 +188,7 @@ class PerformancePage(Page):
             d.kv([("Disk etkinliği", f"{now.disk_mbps:.1f} MB/sn okuma + yazma")])
         if base is not now:
             disk_diff = now.disk_free - base.disk_free
-            d.h2("Başlangıç ölçümüne göre")
+            d.h2(f"Başlangıç ölçümüne göre · {base.captured}")
             d.kv([("İşlemci değişimi", f"{now.cpu - base.cpu:+.1f} yüzde puan"),
                   ("Bellek değişimi", f"{now.memory - base.memory:+.1f} yüzde puan"),
                   ("Boş disk alanı değişimi", f"{'−' if disk_diff < 0 else '+'}{util.fmt_bytes(abs(disk_diff))}")])

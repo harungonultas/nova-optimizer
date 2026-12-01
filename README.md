@@ -22,6 +22,14 @@ Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamal
 | **Bakım Araçları** | Temizlenebilecek dosyaları tara, disk alanını analiz et, sürücüleri yedekle, bağlantıyı test et ve Windows onarım araçlarına eriş. |
 | **Geçmiş ve Geri Alma** | Hangi işlemin tamamlandığını, hangisinin hata verdiğini ve yeniden başlatma gerektiğinde bunu gör. Desteklenen değişiklikleri geri al veya kaldırdığın uygulamayı Store’da yeniden ara. |
 
+## 2.7 sürümündeki yenilikler
+
+- **Kaldığın yerden kur.** Format Sonrası Kurulum, her paketin sonucunda sırayı kaydeder. Windows yeniden başladıktan sonra **Kalan kurulumu sürdür** ile bekleyen paketleri seçebilirsin.
+- **Ölç, yeniden başlat, karşılaştır.** Hızlandırma ekranı 3 ve 30 saniyelik başlangıç ölçümlerini ayrı saklar. **Bilgisayar geç açılıyor** üzerinden açılış sürelerine ve başlangıç uygulamalarına ulaşabilirsin.
+- **Oyundaki takılmayı işaretle.** Oyun Modu ekranında **Kaydı başlat** düğmesine bas. Oyun sırasında **Ctrl + Alt + F8** ile takılmayı işaretle. Kaydı bitirdiğinde o ana en yakın CPU, bellek ve disk ölçümünü görürsün. Son oturum yerel olarak saklanır.
+- **Konsolu küçük pencerede kullan.** Kartlar pencereye göre yerleşir. İşlem listesini CPU veya belleğe göre sıralayabilirsin. Grafiklerde ölçüm kesintileri boşluk olarak görünür.
+- **Temizlik sonucunu gör.** Derin Temizlik ekranı son tarama tahminini, silinen dosyaların toplam boyutunu, atlanan öğeleri ve sistem diskindeki net boş alan değişimini gösterir. Net alan, işlem sırasında diğer programların diske yazmasından da etkilenebilir.
+
 ## İlk kullanım
 
 1. [Son sürümün EXE dosyasını indir](https://github.com/harungonultas/nova-optimizer/releases/latest/download/NOVA_Optimizer_v2.exe) ve aç.

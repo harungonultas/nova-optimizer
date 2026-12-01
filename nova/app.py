@@ -371,9 +371,17 @@ class App(ctk.CTk):
                      text_color=C.fg, height=23).pack(fill="x")
         self.system_caption = ctk.CTkLabel(status, font=ui(10, "bold"), anchor="w", height=21)
         self.system_caption.pack(fill="x")
+        self.status_target = "dash"
+        for item in status.winfo_children():
+            item.configure(cursor="hand2")
+            item.bind("<Button-1>", lambda _: self.show(self.status_target))
         self.set_system_status("Ölçüm bekleniyor", C.fg2)
 
     def set_system_status(self, message, color):
+        pending = (store.config.get("setup_queue") or {}).get("pending")
+        self.status_target = "setup" if pending else "dash"
+        if pending:
+            message, color = f"Kurulum · {len(pending)} kaldı", C.warn
         self.system_caption.configure(text=message, text_color=color)
         self.system_icon.delete("all")
         self.system_icon.create_oval(4, 4, 42, 42, outline=color, width=3)
@@ -386,7 +394,7 @@ class App(ctk.CTk):
         wrapper = ctk.CTkFrame(master, fg_color="transparent", height=48)
         wrapper.pack(fill="x", padx=8, pady=2)
         wrapper.pack_propagate(False)
-        item = ctk.CTkButton(wrapper, text=f"             {label}", font=ui(12), height=48, corner_radius=6,
+        item = ctk.CTkButton(wrapper, text=f"         {label}", font=ui(12), height=48, corner_radius=6,
                              fg_color="transparent", hover_color=C.sel, text_color=C.fg,
                              anchor="w", border_spacing=8, command=command)
         item.pack(fill="both", expand=True)
@@ -686,6 +694,11 @@ class App(ctk.CTk):
             self.log("İşlem sürüyor. NOVA’yı kapatmadan önce tamamlanmasını bekle.", "warn")
             return
         if self._quitting:
+            return
+        page = self.pages.get("game")
+        if getattr(page, "record_stop", None) is not None:
+            page.record_stop.set()
+            self.after(250, self.quit_app)
             return
         if self.game.active:
             self.game.deactivate(blocking=True)

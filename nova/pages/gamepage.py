@@ -1,10 +1,11 @@
 """Oyun Modu sayfası: hangi adımların uygulanacağı seçilir, tek tuşla açılıp kapanır."""
 import os
+import threading
 from tkinter import filedialog
 
 import customtkinter as ctk
 
-from .. import actions, perapp, store
+from .. import actions, perapp, store, session
 from ..game import STEPS
 from ..theme import C, I, disp, ui
 from ..widgets import Item, button, mix
@@ -31,6 +32,8 @@ class GamePage(ListDetailPage):
 
     def __init__(self, master, app):
         super().__init__(master, app)
+        self.record_stop = None
+        self.record_hint = ""
         app.game.listeners.append(self._changed)
 
     def load(self):
@@ -145,8 +148,51 @@ class GamePage(ListDetailPage):
         d.h2("Ne yapar?")
         d.p("Oyun Modu, oyun sırasında arka planda kaynak tüketen birkaç Windows bileşenini geçici olarak "
             "duraklatır ve performans güç planına geçer. Soldaki anahtarlarla hangi adımların uygulanacağını seç.")
-        d.note("Gerçekçi beklenti: bu adımlar çoğu sistemde birkaç FPS ve daha kararlı kare süresi sağlar. "
-               "Asıl fark ekran kartı sürücüsünün güncel olması ve arka plandaki ağır programların kapalı olmasıdır.")
+        d.h2("Takılma kaydı")
+        d.p("Oyun açıkken sistemin CPU, bellek ve disk kullanımını iki saniyede bir ölç. Kayıt en çok 30 dakika sürer.")
+        if self.record_stop is None:
+            d.buttons([("Kaydı başlat", self._record, "primary")])
+        else:
+            d.p(self.record_hint)
+            d.buttons([("Anı işaretle", self.record_mark.set), ("Kaydı bitir", self.record_stop.set)])
+        report = store.config.get("last_game_session") or {}
+        samples = report.get("samples", [])
+        if samples:
+            d.h2(f"Son oturum · {report['time']}")
+            d.p(f"{len(samples)} ölçüm · en yüksek CPU %{max(row[1] for row in samples):.0f} · "
+                f"en yüksek bellek %{max(row[2] for row in samples):.0f}")
+            for stamp in report.get("marks", []):
+                sample = min(samples, key=lambda row: abs(row[0] - stamp))
+                disk = "—" if sample[3] is None else f"{sample[3]} MB/sn"
+                d.p(f"{int(stamp)//60:02}:{int(stamp)%60:02}  ·  CPU %{sample[1]}  ·  Bellek %{sample[2]}  ·  Disk {disk}")
+
+    def _record(self):
+        if self.record_stop is not None:
+            return
+        stop = self.record_stop = threading.Event()
+        mark = self.record_mark = threading.Event()
+        self.record_hint = "Kayıt başlatılıyor…"
+        self.refresh_detail()
+
+        def ready(available):
+            self.record_hint = ("Oyunda Ctrl + Alt + F8 ile takılma anını işaretle." if available else
+                                "Kısayol kullanılamıyor. Anı işaretle düğmesini kullan.")
+            self.refresh_detail()
+
+        def finish(report):
+            self.record_stop = None
+            try:
+                store.config.set("last_game_session", report)
+            except OSError as exc:
+                self.app.log(f"Oturum kaydedilemedi: {exc}", "warn")
+            self.refresh_detail()
+
+        def failed(exc):
+            self.record_stop = None
+            self.app.log(f"Oyun kaydı alınamadı: {exc}", "warn")
+            self.refresh_detail()
+
+        self.app.bg(lambda: session.record(stop, mark, lambda ok: self.app.post(lambda: ready(ok))), finish, failed)
 
     def show_detail(self, it, d, tok):
         k = it.data.get("kind")

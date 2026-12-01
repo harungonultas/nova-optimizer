@@ -14,6 +14,12 @@ def mix(c1, c2, t):
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
 
 
+def option_menu(master, **options):
+    return ctk.CTkOptionMenu(master, fg_color=C.panel, button_color=C.sel, button_hover_color=C.line2,
+                             text_color=C.fg, dropdown_fg_color=C.card, dropdown_text_color=C.fg,
+                             dropdown_hover_color=C.sel, font=ui(9), **options)
+
+
 def button(master, text, command=None, kind="secondary", width=None, height=34, **kw):
     styles = {
         "primary": dict(fg_color=C.acc, hover_color=mix(C.acc, "#ffffff", .15), text_color=C.on_acc),

@@ -10,7 +10,7 @@ import psutil
 from .. import store, sysinfo, util
 from ..game import STEPS
 from ..theme import C, F, I, disp, icon, ui
-from ..widgets import Tooltip, button, mix
+from ..widgets import button, mix, option_menu
 from .base import Page
 from .performance import _process_sample
 
@@ -20,6 +20,7 @@ class Chart(tk.Canvas):
         super().__init__(master, bg=C.card, height=height, highlightthickness=0)
         self.maximum = maximum
         self.series = ()
+        self.timeline = None
         self.empty = "Ölçüm bekleniyor"
         self.bind("<Configure>", lambda _: self.draw())
 
@@ -45,18 +46,23 @@ class Chart(tk.Canvas):
         if not any(values for values, _, _, _ in self.series):
             self.create_text((left + right) / 2, (top + bottom) / 2, text=self.empty,
                              fill=C.fg2, font=(F.ui, 10))
-        if len(self.series) == 2:
+        if self.timeline is not None:
+            duration, _ = self.timeline
+            self.create_text(left, height-5, anchor="w", text=f"−{duration // 60} dk", fill=C.mut, font=(F.ui, 8))
+            self.create_text(right, height-5, anchor="e", text="Şimdi", fill=C.mut, font=(F.ui, 8))
+        elif len(self.series) == 2:
             middle = (left + right) / 2
             self.create_line(middle, top, middle, bottom, fill=C.acc, dash=(4, 3))
             self.create_text(left + 9, top + 11, text="Önce", fill=C.fg2, anchor="w", font=(F.ui, 9, "bold"))
             self.create_text(middle + 10, top + 11, text="Sonra", fill=C.acc, anchor="w", font=(F.ui, 9, "bold"))
-        for values, color, start, end in self.series:
+        for seg, (values, color, start, end) in enumerate(self.series):
             if not values:
                 continue
             stride = max(1, math.ceil(len(values) / 240))
             indexes = sorted({*range(0, len(values), stride), len(values) - 1})
+            xs = self.timeline[1][seg] if self.timeline is not None else None
             points = [
-                (left + (right - left) * (start + (end - start) * index / max(1, len(values) - 1)),
+                (left + (right - left) * (xs[index] if xs is not None else start + (end - start) * index / max(1, len(values) - 1)),
                  bottom - (bottom - top) * min(values[index], maximum) / maximum)
                 for index in indexes
             ]
@@ -70,7 +76,7 @@ class Chart(tk.Canvas):
                 self.create_line(*xy, fill=color, width=2)
 
 
-def process_rows(before, after, seconds, cores):
+def process_rows(before, after, seconds, cores, sort_by="CPU"):
     grouped = defaultdict(lambda: [0.0, 0, 0])
     names = {}
     for identity, (name, ticks, rss) in after.items():
@@ -84,7 +90,8 @@ def process_rows(before, after, seconds, cores):
             entry[0] += max(0, ticks - old_ticks) * 100 / (seconds * cores)
     rows = [(names[key], min(cpu, 100.0), rss, count)
             for key, (cpu, rss, count) in grouped.items() if cpu or rss]
-    return sorted(rows, key=lambda row: (row[1], row[2]), reverse=True)[:5]
+    column = 2 if sort_by == "Bellek" else 1
+    return sorted(rows, key=lambda row: (-row[column], row[0].casefold()))[:5]
 
 
 class DashboardPage(Page):
@@ -100,7 +107,8 @@ class DashboardPage(Page):
         self.previous_tick = None
         self.previous_io = None
         self.previous_processes = {}
-        self.range = "Son 30 dakika"
+        self.process_time = 0
+        self.range = "Son 1 dakika"
         sc = ctk.CTkScrollableFrame(self, fg_color=C.bg, corner_radius=0, scrollbar_button_color=C.line2)
         sc.pack(fill="both", expand=True)
         hero = ctk.CTkFrame(sc, fg_color="transparent")
@@ -110,9 +118,8 @@ class DashboardPage(Page):
         ctk.CTkLabel(title_group, text=self.title, font=disp(25), text_color=C.fg, anchor="w").pack(fill="x")
         ctk.CTkLabel(title_group, text="Sistem performansını izle, değişikliklerin etkisini ölç.",
                      text_color=C.fg2, font=ui(11), anchor="w", height=20).pack(fill="x")
-        intervals = ctk.CTkOptionMenu(hero, values=["Son 1 dakika", "Son 5 dakika", "Son 30 dakika"],
-                          width=137, command=self._change_range, font=ui(9), fg_color=C.panel,
-                          button_color=C.sel, button_hover_color=C.line2)
+        intervals = option_menu(hero, values=["Son 1 dakika", "Son 5 dakika", "Son 30 dakika"],
+                          width=137, command=self._change_range)
         intervals.pack(side="right", padx=(12, 0))
         intervals.set(self.range)
         self.monitor = ctk.CTkLabel(hero, text="●  Ölçüm bekleniyor", text_color=C.fg2, font=ui(9))
@@ -191,27 +198,48 @@ class DashboardPage(Page):
         table = self._card(sc)
         table.pack(fill="x", padx=16, pady=10)
         header = self._heading(table, "En çok kaynak kullananlar", I.tasks)
-        ctk.CTkLabel(header, text="İşlemciye göre", text_color=C.fg2, font=ui(9)).pack(side="right")
-        ctk.CTkLabel(table, text="Şu anda en fazla işlemci kullanan uygulamalar.", anchor="w",
+        self.order = tk.StringVar(master=self, value="CPU")
+        option_menu(header, values=["CPU", "Bellek"], variable=self.order, width=92,
+                    command=lambda _: self._render_processes()).pack(side="right")
+        ctk.CTkLabel(table, text="Seçilen kaynağı en çok kullanan beş uygulama.", anchor="w",
                      text_color=C.fg2, font=ui(9)).pack(fill="x", padx=15, pady=(0, 7))
         columns = ctk.CTkFrame(table, fg_color=C.sel, corner_radius=5)
         columns.pack(fill="x", padx=10)
-        column_labels = self._table_row(columns, ("İşlem", "CPU", "Bellek", "Disk", "Ağ"), heading=True)
-        for label in column_labels[-2:]:
-            Tooltip(label, "İşlem bazında disk ve ağ ölçümü bu sürümde görünmez.")
+        self._table_row(columns, ("Uygulama", "CPU", "Bellek"), heading=True)
         self.process_table = ctk.CTkFrame(table, fg_color="transparent")
         self.process_table.pack(fill="x", padx=10, pady=(0, 9))
         self.process_labels = []
         for index in range(5):
             row = ctk.CTkFrame(self.process_table, fg_color=C.panel if index % 2 else "transparent", corner_radius=0)
             row.pack(fill="x")
-            self.process_labels.append(self._table_row(row, ("Ölçüm bekleniyor" if index == 0 else "—", "—", "—", "—", "—")))
+            self.process_labels.append(self._table_row(row, ("Ölçüm bekleniyor" if index == 0 else "—", "—", "—")))
 
         links = ctk.CTkFrame(sc, fg_color="transparent")
         links.pack(fill="x", padx=16, pady=(0, 12))
         button(links, "Sistem ve donanım", lambda: app.show("hardware"), "secondary").pack(side="left", padx=(0, 8))
         button(links, "Ağ ve DNS", lambda: app.show("net"), "secondary").pack(side="left", padx=(0, 8))
         button(links, "Format Sonrası Kurulum", lambda: app.show("setup"), "secondary").pack(side="left")
+        self.compact = None
+        def resize(event):
+            compact = event.width / self._get_widget_scaling() < 840
+            if self.compact == compact:
+                return
+            self.compact = compact
+            for i, (value, _, _) in enumerate(self.metrics):
+                value.master.master.grid(row=i if compact else 0, column=0 if compact else i, pady=3)
+                metrics.grid_columnconfigure(i, weight=1 if i == 0 or not compact else 0,
+                                             uniform="" if compact else "metric")
+            middle.grid_columnconfigure(1, weight=0 if compact else 3, uniform="" if compact else "middle")
+            game.grid(row=1 if compact else 0, column=0 if compact else 1, pady=4)
+            for child in (title_group, intervals, self.monitor):
+                child.pack_forget()
+            title_group.pack(side="top" if compact else "left", anchor="w")
+            intervals.pack(side="right", padx=(8, 0))
+            self.monitor.pack(side="left" if compact else "right")
+            for link in links.winfo_children():
+                link.pack_forget()
+                link.pack(side="top" if compact else "left", anchor="w", padx=(0, 8), pady=2)
+        self.bind("<Configure>", resize, add="+")
         self.suggestions = self._card(sc)
         self.suggestions.pack(fill="x", padx=16, pady=(0, 14))
         self._heading(self.suggestions, "Sistem önerileri", I.info)
@@ -275,6 +303,7 @@ class DashboardPage(Page):
             self.generation += 1
             self.previous_tick = self.previous_io = None
             self.previous_processes = {}
+            self.process_time = 0
             self._poll(self.generation)
 
     def on_hide(self):
@@ -290,11 +319,13 @@ class DashboardPage(Page):
             self.after(2000, lambda: self._poll(generation))
             return
 
+        scan_processes = time.monotonic() - self.process_time >= 6
+
         def collect():
             cpu = psutil.cpu_times()
             memory = psutil.virtual_memory()
             disk = psutil.disk_io_counters()
-            return time.monotonic(), cpu, memory, disk, _process_sample()
+            return time.monotonic(), cpu, memory, disk, _process_sample() if scan_processes else None
 
         def failed(_):
             if self.running and generation == self.generation:
@@ -324,22 +355,32 @@ class DashboardPage(Page):
             self.metrics[0][0].configure(text=f"%{cpu_value:.0f}")
             self.metrics[2][0].configure(text=f"{disk_value:.1f}" if disk_value is not None else "—")
             self._draw_live()
-            rows = process_rows(self.previous_processes, processes, elapsed, psutil.cpu_count() or 1)
-            for index, labels in enumerate(self.process_labels):
-                if index < len(rows):
-                    name, percent, rss, count = rows[index]
-                    label = f"{name} ({count} işlem)" if count > 1 else name
-                    values = (label[:50], f"%{percent:.1f}", util.fmt_bytes(rss), "—", "—")
-                else:
-                    values = ("—", "—", "—", "—", "—")
-                for label, value in zip(labels, values):
-                    label.configure(text=value)
             self.monitor.configure(text="●  Gerçek zamanlı izleme aktif", text_color=C.ok)
-            self.app.set_system_status("Canlı izleme etkin", C.ok)
+            self.app.set_system_status("Son ölçüm " + time.strftime("%H:%M"), C.ok)
         self.previous_tick = (now, cpu)
         self.previous_io = disk
-        self.previous_processes = processes
+        if processes is not None:
+            if self.previous_processes:
+                self.process_pair = (self.previous_processes, processes, max(.1, now - self.process_time))
+                self._render_processes()
+            self.previous_processes = processes
+            self.process_time = now
         self.after(2000, lambda: self._poll(generation))
+
+    def _render_processes(self):
+        pair = getattr(self, "process_pair", None)
+        if not pair:
+            return
+        rows = process_rows(*pair, psutil.cpu_count() or 1, self.order.get())
+        for index, labels in enumerate(self.process_labels):
+            values = ("—", "—", "—")
+            if index < len(rows):
+                name, percent, rss, count = rows[index]
+                label = f"{name} ({count} işlem)" if count > 1 else name
+                values = (label[:50], f"%{percent:.1f}", util.fmt_bytes(rss))
+            for label, value in zip(labels, values):
+                if label.cget("text") != value:
+                    label.configure(text=value)
 
     def _change_range(self, value):
         self.range = value
@@ -349,8 +390,16 @@ class DashboardPage(Page):
         minutes = {"Son 1 dakika": 1, "Son 5 dakika": 5, "Son 30 dakika": 30}[self.range]
         cutoff = time.monotonic() - minutes * 60
         for index, (_, _, chart) in enumerate(self.metrics, 1):
-            values = tuple(sample[index] for sample in self.samples if sample[0] >= cutoff and sample[index] is not None)
-            chart.update_series((values, C.acc, 0, 1))
+            groups = []
+            for row in self.samples:
+                if row[0] < cutoff or row[index] is None:
+                    continue
+                if not groups or row[0] - groups[-1][-1][0] > 6:
+                    groups.append([])
+                groups[-1].append(row)
+            duration = minutes * 60
+            chart.timeline = (duration, [[(row[0] - cutoff) / duration for row in group] for group in groups])
+            chart.update_series(*[(tuple(row[index] for row in group), C.acc, 0, 1) for group in groups])
 
     def _refresh_comparison(self):
         page = self.app.pages.get("performance")

@@ -339,6 +339,10 @@ class CleanPage(ListDetailPage):
         sel = self._selected_items()
         total = sum(i.data.get("size") or 0 for i in sel)
         d.h1("Derin Temizlik", "Tarama sonuçları solda. Anahtarı açık olanlar toplu temizliğe dahil edilir.")
+        result = store.config.get("last_clean_result")
+        if result:
+            d.h2("Son temizlik")
+            d.kv(result)
         if self.items:
             d.kv([("Seçili hedef", f"{len(sel)}"), ("Boşaltılabilecek alan", util.fmt_bytes(total))])
         d.p("Kullanımda olan dosyalar atlanır, hiçbir kişisel dosyaya dokunulmaz. Prefetch klasörü bilerek listede "
@@ -367,11 +371,14 @@ class CleanPage(ListDetailPage):
             self.app.log("Temizlik zaten sürüyor.", "warn")
             return
         self._cleaning = True
+        sizes = {i.key: i.data.get("size") or 0 for i in self.items}
+        estimate = sum(sizes.get(t["id"], 0) for t in targets)
         counts = {i.key: (i.data.get("n") or 0) for i in self.items}
         total = max(sum(max(counts.get(t["id"], 0), 1) for t in targets), 1)
         self.app.log(f"Temizlik başladı ({len(targets)} hedef). Alttaki çubuktan takip edebilirsin.")
 
         def work(job):
+            free_before = psutil.disk_usage(SYSDRIVE).free
             freed = skipped = 0
             done_n = [0]
             report = []
@@ -395,6 +402,12 @@ class CleanPage(ListDetailPage):
                 report.append(f"{t['title']}: {util.fmt_bytes(f)}" + (f", {s} atlandı" if s else "")
                               + (f" ({note})" if note else ""))
             job.progress(1.0)
+            delta = psutil.disk_usage(SYSDRIVE).free - free_before
+            store.config.set("last_clean_result", [
+                ("Tarama tahmini", util.fmt_bytes(estimate)),
+                ("Silinen dosyaların boyutu", util.fmt_bytes(freed)),
+                ("Sistem diskinde net değişim", ("+" if delta >= 0 else "−") + util.fmt_bytes(abs(delta))),
+                ("Atlanan", str(skipped)), ("Durum", "Durduruldu" if job.cancelled() else "Bitti")])
             store.history.add("Derin temizlik", f"{util.fmt_bytes(freed)} boşaltıldı\n" + "\n".join(report))
             return freed, skipped, job.cancelled(), notes
 
