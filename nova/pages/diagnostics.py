@@ -1,12 +1,14 @@
 """Tanılama: açılış süreleri (önce/sonra), çökme geçmişi, güvenilirlik, uyku sorunları, geri dönen ayarlar, sistem raporu."""
 import datetime
-import html
-import os
+from collections import Counter
+from tkinter import filedialog
+
+import psutil
 import re
 
 import customtkinter as ctk
 
-from .. import APP_NAME, VERSION, store, sysinfo, util
+from .. import VERSION, store, support_report, sysinfo, util
 from ..theme import C, I, ui
 from ..widgets import Item, mix
 from .base import ListDetailPage
@@ -91,7 +93,7 @@ class DiagnosticsPage(ListDetailPage):
         d = self.dp
         d.clear()
         d.h1("Tanılama", "Bilgisayarın neden yavaş açıldığını, neden çöktüğünü ve NOVA'nın gerçekte ne kazandırdığını ölçer.")
-        d.p("Soldan bir başlık seç. Bilgiler Windows olay günlüklerinden okunur; bazıları yönetici izni gerektirir.")
+        d.p("İncelemek istediğin konuyu listeden seç. Bazı Windows kayıtlarını okumak için yönetici izni gerekir.")
 
     def show_detail(self, it, d, tok):
         k = it.data["kind"]
@@ -244,53 +246,70 @@ class DiagnosticsPage(ListDetailPage):
 
     # ------------------------------------------------------------------ rapor
     def _report(self, d, _):
-        d.p("Sistem bilgisi, diskler, sorunlu cihazlar, son çökmeler, açılış süreleri, başlangıç programları ve NOVA ile "
-            "yapılan değişiklikleri tek bir HTML dosyasında toplar. Destek isterken bu dosyayı paylaşabilirsin. Kişisel "
-            "dosya içeriği eklenmez.")
-        d.buttons([("Raporu oluştur", self.make_report, "primary")])
+        d.p("Donanım, son performans ölçümü ve hata özetini kaydetmeden önce inceleyebilirsin. "
+            "Rapor yerel olarak hazırlanır. Dosya yolları, kullanıcı adları, komutlar ve ham günlükler eklenmez.")
+        d.buttons([("Raporu önizle", self.make_report, "primary")])
 
     def make_report(self):
+        d = self.dp
+        tok = d.clear()
+        d.h1("Tanılama raporu")
+        d.p("Önizleme hazırlanıyor…")
+        levels = Counter(level for _, level, _ in self.app.session_log)
+
         def work(job):
-            from .startup import load_startup_entries
             from .hardware import PROBLEM_PS
-            job.progress(0.1, "sistem bilgisi")
-            sec = []
+            sections = [("Rapor", [("NOVA sürümü", VERSION),
+                                   ("Hazırlanma tarihi", datetime.datetime.now().strftime("%d.%m.%Y %H:%M"))]),
+                        ("Donanım ve Windows", [("İşletim sistemi", sysinfo.os_name()), ("İşlemci", sysinfo.cpu_name()),
+                                               ("Bellek", util.fmt_bytes(psutil.virtual_memory().total)),
+                                               ("Ekran kartı", ", ".join(sysinfo.gpus()) or "Okunamadı"),
+                                               ("Anakart", sysinfo.board()), ("BIOS", sysinfo.bios())]),
+                        ("Diskler", [(f"Birim {i}", f"{util.fmt_bytes(x['free'])} boş / {util.fmt_bytes(x['total'])}")
+                                     for i, x in enumerate(sysinfo.disks(), 1)] or [("Durum", "Okunamadı")]),
+                        ("Son performans ölçümü", support_report.measurement_rows(store.config.get("latest_performance"))),
+                        ("Bu NOVA oturumu", [("Hata", levels["bad"]), ("Uyarı", levels["warn"])])]
+            job.progress(.4, "Hata kayıtları")
+            counts = Counter(e.get("Id") for e in util.ps_json(CRASH_PS, 90))
+            sections.append(("Windows hataları · son 60 gün", [(name, counts[key]) for key, name in CRASH_KIND.items()
+                                                               if counts[key]] or [("Durum", "Okunabilen kayıt yok")]))
+            devices = Counter(p["Code"] for p in util.ps_json(PROBLEM_PS, 60) if isinstance(p.get("Code"), int))
+            sections.append(("Sorunlu cihazlar", [(f"Hata kodu {code}", f"{n} cihaz") for code, n in sorted(devices.items())]
+                             or [("Durum", "Okunabilen sorun kaydı yok")]))
+            job.progress(.8, "Açılış süresi")
+            boots = util.ps_json(BOOT_PS, 60)
+            sections.append(("Son açılış", [("Süre", f"{boots[0]['Boot'] / 1000:.1f} sn")]
+                             if boots else [("Durum", "Okunamadı")]))
+            return sections
 
-            def table(title, rows):
-                r = "".join(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>" for k, v in rows)
-                sec.append(f"<h2>{html.escape(title)}</h2><table>{r}</table>")
-            table("Sistem", [("İşletim sistemi", sysinfo.os_name()), ("İşlemci", sysinfo.cpu_name()),
-                             ("Ekran kartı", ", ".join(sysinfo.gpus())), ("Anakart", sysinfo.board()),
-                             ("BIOS", sysinfo.bios()), ("Açık kalma", sysinfo.uptime_text())])
-            table("Diskler", [(x["mount"], f"{util.fmt_bytes(x['free'])} boş / {util.fmt_bytes(x['total'])}")
-                              for x in sysinfo.disks()])
-            job.progress(0.3, "cihazlar")
-            table("Sorunlu cihazlar", [(p.get("FriendlyName"), f"Kod {p.get('Code')}") for p in util.ps_json(PROBLEM_PS, 60)]
-                  or [("—", "Yok")])
-            job.progress(0.5, "çökmeler")
-            table("Son 60 gün çökmeler", [(e["Time"], CRASH_KIND.get(e["Id"], e["Id"]) + " " + (bugcheck_info(e["P0"])[0] or "")
-                                          if e["Id"] == 1001 else CRASH_KIND.get(e["Id"], e["Id"]) + " " + e["P0"])
-                                         for e in util.ps_json(CRASH_PS, 90)[:40]] or [("—", "Yok")])
-            job.progress(0.7, "açılış")
-            table("Açılış süreleri", [(b["Time"], f"{b['Boot'] / 1000:.1f} sn") for b in util.ps_json(BOOT_PS, 60)[:15]] or [("—", "Okunamadı")])
-            table("Başlangıç programları", [(e.title, ("Açık" if e.state else "Kapalı") + " · " + e.data["cmd"])
-                                            for e in load_startup_entries()])
-            table("NOVA değişiklikleri (son 30)", [(e["time"], e["title"]) for e in store.history.items[-30:]])
-            path = os.path.join(util.desktop_dir(),
-                                f"NOVA-sistem-raporu-{datetime.date.today():%Y%m%d}.html")
-            css = ("body{font-family:Segoe UI,sans-serif;background:#14161a;color:#e6e8ec;max-width:960px;margin:24px auto;padding:0 16px}"
-                   "h1{color:#e8a33d}h2{margin-top:28px;font-size:15px;color:#b5bac3;text-transform:uppercase}"
-                   "table{width:100%;border-collapse:collapse}th,td{padding:6px 10px;border-bottom:1px solid #23262c;"
-                   "text-align:left;vertical-align:top}th{width:34%;color:#7c828d;font-weight:normal}")
-            doc = (f"<!doctype html><meta charset='utf-8'><title>NOVA sistem raporu</title><style>{css}</style>"
-                   f"<h1>{APP_NAME} sistem raporu</h1><p>{datetime.datetime.now():%d.%m.%Y %H:%M} · NOVA {VERSION}</p>"
-                   + "".join(sec))
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(doc)
-            job.progress(1.0)
-            return path
+        def preview(sections):
+            if not self.alive(tok):
+                return
+            d.clear()
+            d.h1("Tanılama raporu önizlemesi")
+            d.p("Aşağıdaki bilgiler seçtiğin konuma bir HTML dosyası olarak kaydedilir.")
+            d.buttons([("Dosyaya kaydet…", lambda: self._save_report(sections), "primary")])
+            for title, rows in sections:
+                d.h2(title)
+                d.kv([(k, str(v)) for k, v in rows], key_w=180)
 
-        def done(path):
-            self.app.log(f"Rapor masaüstüne kaydedildi: {os.path.basename(path)}", "ok")
-            util.open_target(path)
-        self.app.job("Sistem raporu", work, done)
+        def failed(exc):
+            self.app.log(f"Rapor hazırlanamadı: {exc}", "bad")
+            if self.alive(tok):
+                d.clear()
+                self._report(d, None)
+        job = self.app.jobs.start("Tanılama raporu", False)
+        self.app.bg(lambda: work(job), lambda result: (job.finish(), preview(result)),
+                    lambda exc: (job.finish(), failed(exc)))
+
+    def _save_report(self, sections):
+        path = filedialog.asksaveasfilename(parent=self.app, title="Tanılama raporunu kaydet",
+                                            initialfile=f"NOVA-tanilama-{datetime.date.today():%Y%m%d}.html",
+                                            defaultextension=".html", filetypes=[("HTML raporu", "*.html")])
+        if path:
+            try:
+                support_report.save_html(path, sections)
+            except OSError as exc:
+                self.app.log(f"Rapor kaydedilemedi: {exc}", "bad")
+                return
+            self.app.log("Tanılama raporu seçtiğin dosyaya kaydedildi.", "ok")

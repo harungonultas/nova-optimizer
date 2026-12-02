@@ -9,7 +9,7 @@ from ctypes import wintypes
 import customtkinter as ctk
 import psutil
 
-from .. import store, util
+from .. import diskhistory, store, util
 from ..theme import C, I, ui
 from ..widgets import Item, confirm, mix
 from .base import ListDetailPage
@@ -120,7 +120,7 @@ def _cancelled(stop):
     return stop is not None and stop.is_set()
 
 
-def dir_size(path, stop=None):
+def dir_size(path, stop=None, on_error=None):
     total = files = 0
     stack = [path]
     while stack and not _cancelled(stop):
@@ -141,9 +141,11 @@ def dir_size(path, stop=None):
                             total += info.st_size
                             files += 1
                     except OSError:
-                        continue
+                        if on_error:
+                            on_error()
         except OSError:
-            continue
+            if on_error:
+                on_error()
     return total, files
 
 
@@ -273,7 +275,8 @@ class CleanPage(ListDetailPage):
 
     @classmethod
     def search_index(cls):
-        return [(t["title"], t["id"]) for t in TARGETS] + [("Disk analizi: en büyük klasörler", "disk:" + SYSDRIVE)]
+        return [(t["title"], t["id"]) for t in TARGETS] + [("Disk analizi: en büyük klasörler", "disk:" + SYSDRIVE),
+            ("Klasör büyüme geçmişi", "growth")]
 
     def __init__(self, master, app):
         super().__init__(master, app)
@@ -282,7 +285,7 @@ class CleanPage(ListDetailPage):
 
     def get_chips(self):
         return [("Tümü", None), ("Temizlik", lambda i: i.data.get("kind") == "target"),
-                ("Disk analizi", lambda i: i.data.get("kind") == "disk")]
+                ("Disk analizi", lambda i: i.data.get("kind") in ("disk", "growth"))]
 
     def get_actions(self):
         return [(I.refresh, "Yeniden tara", self.reload)]
@@ -319,6 +322,8 @@ class CleanPage(ListDetailPage):
                               f"{util.fmt_bytes(u.free)} boş / {util.fmt_bytes(u.total)}",
                               badge=f"%{u.percent:.0f}", badge_kind="bad" if u.percent >= 90 else "mut",
                               data={"kind": "disk", "root": d.mountpoint}))
+        items.append(Item("growth", "Klasör büyüme geçmişi", "İki tarama arasında hangi klasörler büyüdü?",
+                          data={"kind": "growth"}))
         return items
 
     def toggle(self, it):
@@ -338,7 +343,7 @@ class CleanPage(ListDetailPage):
         d.clear()
         sel = self._selected_items()
         total = sum(i.data.get("size") or 0 for i in sel)
-        d.h1("Derin Temizlik", "Tarama sonuçları solda. Anahtarı açık olanlar toplu temizliğe dahil edilir.")
+        d.h1("Derin Temizlik", "Tarama sonuçlarını listeden incele. Yalnızca işaretlediğin alanlar temizlenir.")
         result = store.config.get("last_clean_result")
         if result:
             d.h2("Son temizlik")
@@ -431,6 +436,18 @@ class CleanPage(ListDetailPage):
 
     # ------------------------------------------------------------------ detay
     def show_detail(self, it, d, tok):
+        if it.data["kind"] == "growth":
+            roots = list(dict.fromkeys(s["root"] for s in reversed(store.config.get("folder_scans") or [])))
+            d.h1("Klasör büyüme geçmişi")
+            if roots:
+                d.p("Karşılaştırmak istediğin konumu seç.")
+                pick = ctk.CTkOptionMenu(d.frame(4), values=roots)
+                pick.pack(anchor="w")
+                d.buttons([("Taramaları göster", lambda: self._growth(pick.get(), d), "primary")])
+            else:
+                d.note("Henüz disk analizi yok. İlk tarama için bir sürücü seç.")
+                d.buttons([("Sistem sürücüsünü tara", lambda: self._analyze(SYSDRIVE), "primary")])
+            return
         if it.data["kind"] == "disk":
             return self._disk_detail(it.data["root"], d, tok)
         t = it.data["t"]
@@ -490,17 +507,16 @@ class CleanPage(ListDetailPage):
                               parent if len(parent) > 2 else parent + "\\", self.dp, None)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(bar, text="Gezgin'de aç", width=110, height=30, fg_color=C.sel, hover_color=C.line2,
                       text_color=C.fg2, font=ui(9), command=lambda: util.open_in_explorer(path)).pack(side="left", padx=(0, 8))
+        d.buttons([("Yeniden analiz et" if res is not None else "Analiz et", lambda: self._analyze(path), "primary"),
+                   ("Klasör büyüme geçmişi", lambda: self._growth(path, d))])
         if res is None:
-            d.p("Bu klasördeki alt klasörlerin boyutu hesaplanır ve en büyükleri listelenir. Tüm sürücü için "
-                "birkaç dakika sürebilir.")
-            ctk.CTkButton(bar, text="Analiz et", width=110, height=30, fg_color=C.acc, text_color=C.on_acc,
-                          hover_color=mix(C.acc, "#ffffff", .15), font=ui(9, "bold"),
-                          command=lambda: self._analyze(path)).pack(side="left")
+            d.p("Bu klasördeki alt klasörlerin boyutu hesaplanır ve en büyükleri listelenir.")
             return
-        total = sum(s for _n, s, _f in res) or 1
-        d.p(f"Toplam {util.fmt_bytes(total)}. Bir klasöre tıklayarak içine gir.", C.mut, 9)
+        entries, scan = res
+        total = sum(size for _, size, _ in entries)
+        d.p(f"{diskhistory.status(scan)} · Ölçülen alan {util.fmt_bytes(total)}. Bir klasöre tıklayarak içine gir.", C.mut, 9)
         box = d.frame(8)
-        for name, size, isdir in res[:30]:
+        for name, size, isdir in entries[:30]:
             row = ctk.CTkFrame(box, fg_color=C.card, corner_radius=6, cursor="hand2" if isdir else "arrow")
             row.pack(fill="x", pady=2)
             top = ctk.CTkFrame(row, fg_color="transparent")
@@ -510,12 +526,56 @@ class CleanPage(ListDetailPage):
             lbl.pack(side="left")
             ctk.CTkLabel(top, text=util.fmt_bytes(size), font=ui(9), text_color=C.fg2).pack(side="right")
             pb = ctk.CTkProgressBar(row, height=4, fg_color=C.track, progress_color=C.acc)
-            pb.set(size / total)
+            pb.set(size / max(total, 1))
             pb.pack(fill="x", padx=12, pady=(4, 8))
             if isdir:
                 full = os.path.join(path, name)
                 for w in (row, top, lbl):
                     w.bind("<Button-1>", lambda e, f=full: self._disk_detail(f, self.dp, None))
+
+    def _growth(self, path, d):
+        d.clear()
+        d.h1("Klasör büyüme geçmişi", path)
+        d.buttons([("Analize dön", lambda: self._disk_detail(path, d, None)),
+                   ("Yeni tarama", lambda: self._analyze(path), "primary")])
+        scans = diskhistory.scans_for(path)
+        d.p(f"Tüm konumlarda son {diskhistory.MAX_SCANS} tarama saklanır. Her taramada en büyük "
+            f"{diskhistory.MAX_FOLDERS} alt klasör kaydedilir. Bağlantılar atlanır.")
+        if len(scans) < 2:
+            if scans:
+                d.p(f"{scans[0]['time']} · {diskhistory.status(scans[0])}")
+            d.note("Değişimi görmek için bu konumda iki tarama yap.")
+            return
+        labels = [f"{i + 1}. {s['time'].replace('T', ' ')} · {diskhistory.status(s)}" for i, s in enumerate(scans)]
+        picks = []
+        for title, index in (("İlk tarama", -2), ("Son tarama", -1)):
+            d.h2(title)
+            pick = ctk.CTkOptionMenu(d.frame(4), values=labels)
+            pick.set(labels[index])
+            pick.pack(anchor="w")
+            picks.append(pick)
+        result = d.frame(8)
+
+        def compare(*_):
+            for child in result.winfo_children():
+                child.destroy()
+            a, b = (labels.index(p.get()) for p in picks)
+            if a >= b:
+                lines = ["Son tarama ilk taramadan daha yeni olmalı."]
+            else:
+                try:
+                    rows = diskhistory.changes(scans[a], scans[b])
+                    lines = [f"{'+' if delta >= 0 else '−'}{util.fmt_bytes(abs(delta))}   {name}" for name, delta in rows]
+                    if not lines:
+                        lines.append("Karşılaştırılabilir klasörlerde boyut değişimi görülmedi.")
+                    if scans[a]["limited"] or scans[b]["limited"]:
+                        lines.insert(0, "Kayıt sınırına ulaşıldı. Yalnızca iki taramada da listelenen klasörler karşılaştırıldı.")
+                except ValueError as exc:
+                    lines = [str(exc)]
+            ctk.CTkLabel(result, text="\n".join(lines), justify="left", anchor="w", font=ui(10)).pack(anchor="w")
+        for pick in picks:
+            pick.configure(command=compare)
+        compare()
 
     def _analyze(self, path):
         d = self.dp
@@ -523,11 +583,21 @@ class CleanPage(ListDetailPage):
         d.h1("Analiz ediliyor…", path)
         d.note("Analiz arka planda sürüyor; ilerleme alttaki çubukta. Bu sırada başka sayfalara geçebilirsin.")
 
+        tok = d.token
+
         def work(job):
             stop = job.stop
+            errors = 0
+
+            def unreadable():
+                nonlocal errors
+                errors += 1
+
             out = []
             try:
-                entries = list(os.scandir(path))
+                _plain_path(path)
+                with os.scandir(path) as listing:
+                    entries = list(listing)
             except OSError as e:
                 raise RuntimeError(f"Klasör okunamadı: {e}")
             for n, e in enumerate(entries):
@@ -535,25 +605,34 @@ class CleanPage(ListDetailPage):
                     break
                 job.progress(n / max(len(entries), 1), e.name)
                 try:
-                    if e.is_dir(follow_symlinks=False):
-                        if e.stat(follow_symlinks=False).st_file_attributes & 0x400:
-                            continue
-                        s, _ = dir_size(e.path, stop)
-                        out.append((e.name, s, True))
-                    else:
-                        out.append((e.name, e.stat(follow_symlinks=False).st_size, False))
+                    info = e.stat(follow_symlinks=False)
+                    if _reparse(info):
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        size, _ = dir_size(e.path, stop, unreadable)
+                        out.append((e.name, size, True))
+                    elif stat.S_ISREG(info.st_mode):
+                        out.append((e.name, info.st_size, False))
                 except OSError:
-                    pass
+                    unreadable()
             out.sort(key=lambda x: -x[1])
-            return out
+            return out, diskhistory.record(path, out, stop.is_set(), errors)
 
         def done(res):
             self.analysis[path] = res
-            self.app.log(f"Disk analizi bitti: {path}", "ok")
-            cur = self.lp.current()
-            if self.app.current == self.key and cur and cur.data.get("kind") == "disk":
+            self.app.log(f"Disk analizi · {diskhistory.status(res[1])}: {path}",
+                         "warn" if res[1]["cancelled"] or res[1]["errors"] else "ok")
+            if self.app.current == self.key and self.alive(tok):
                 self._disk_detail(path, self.dp, None)
-        self.app.job("Disk analizi", work, done, cancellable=True)
+        def failed(exc):
+            self.app.log(f"Disk analizi başarısız: {exc}", "bad")
+            if self.alive(tok):
+                self._disk_detail(path, d, None)
+                d.note("Tarama kaydedilemedi. Yeniden deneyebilirsin.", "warn")
+
+        job = self.app.jobs.start("Disk analizi", True)
+        self.app.bg(lambda: work(job), lambda result: (job.finish(), done(result)),
+                    lambda exc: (job.finish(), failed(exc)))
 
     def focus_item(self, key):
         if key and key.startswith("disk:") and not self._loading and self.loaded:

@@ -1,6 +1,7 @@
 """Format sonrası Windows ayarları ve seçili uygulamaların kurulumu."""
 import json
 import os
+import time
 import tkinter as tk
 from tkinter import filedialog
 
@@ -183,7 +184,13 @@ class SetupPage(Page):
                    ("Geri yükleme noktası", lambda: app.show("repair", "restore"))], top=8)
         d.buttons([("Sürücü yedeği al", lambda: app.show("hardware", "backup")),
                    ("Yedekten sürücü yükle", self._restore_drivers)], top=8)
+        d.buttons([("Eksik sürücüleri bul", lambda: app.show("driver-diagnosis")),
+                   ("Yeniden başlatma durumu", lambda: app.show("restart-center"))], top=8)
         self._filter()
+        plan = app.pages.get("format-plan")
+        if plan and plan.staged_packages:
+            self._apply_selection(plan.staged_packages, replace=False)
+            plan.staged_packages.clear()
 
     def _filter(self, *_):
         self.visible = matching_packages(self.query.get(), self.category.get())
@@ -340,6 +347,8 @@ class SetupPage(Page):
             if complete:
                 queue["pending"] = [item for item in queue["pending"] if item != key]
                 queue["done"] = [*queue["done"], key]
+            if status in ("Yeniden başlatma gerekiyor", "Kurulum için önce Windows’u yeniden başlat"):
+                queue["restart_request"] = {"package": key, "time": time.time(), "status": status}
             store.config.set("setup_queue", dict(queue))
             self.app.post(self._queue_info)
 

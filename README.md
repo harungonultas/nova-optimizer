@@ -19,12 +19,25 @@ Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamal
 | **Performans Konsolu** | İşlemci, bellek ve disk etkinliğini canlı izle. En çok kaynak kullanan uygulamaları bul. **3 saniyelik hızlı** veya **30 saniyelik ayrıntılı** ölçüm al ve yaptığın değişiklikten sonra aynı koşullarda tekrar ölç. |
 | **Windows’u Sadeleştir** | Desteklenen ön yüklü uygulamaları kaldır, isteğe bağlı Windows bileşenlerini yönet ve başlangıç programlarını topluca düzenle. İşlemi onaylamadan önce etkisini ve geri dönüş yolunu gör. |
 | **Oyun Modu** | Seçtiğin güç planı ve arka plan işlemi ayarlarını oyun sırasında geçici olarak uygula. Oyun Modu’nu kapattığında NOVA önceki ayarları geri yükler. |
-| **Bakım Araçları** | Temizlenebilecek dosyaları tara, disk alanını analiz et, sürücüleri yedekle, bağlantıyı test et ve Windows onarım araçlarına eriş. |
+| **Tüm araçlar** | Temizlenebilecek dosyaları tara, disk alanını analiz et, sürücüleri yedekle, bağlantıyı test et ve Windows onarım araçlarına eriş. |
 | **Geçmiş ve Geri Alma** | Hangi işlemin tamamlandığını, hangisinin hata verdiğini ve yeniden başlatma gerektiğinde bunu gör. Desteklenen değişiklikleri geri al veya kaldırdığın uygulamayı Store’da yeniden ara. |
+
+## İlk kez kullanıyorsan
+
+Sol menüde **Program kur** uygulama kataloğunu açar. **Tüm araçlar** bölümünde yapmak istediğin işe göre ilerleyebilirsin. [Tüm araçlar ekranını gör](docs/tum-araclar.png)
+
+| Ne yapmak istiyorsun? | Nereden başlanır? |
+| --- | --- |
+| Format hazırlığı yapmak | **Format ve kurulum** bölümünde yedek kontrol listesini aç ve kurulu programlarından kişisel bir liste oluştur. |
+| Yeni Windows kurulumunu tamamlamak | Aynı bölümde eksik sürücüleri ara. Yeniden başlatma ekranında bekleyen işleri ve sonraki adımları kontrol et. |
+| Bir oyundaki takılmayı incelemek | **Oyun Modu** ekranında desteklenen sistemlerde ekran kartı ve ekran kartı belleği ölçümünü kayda ekle. Seçtiğin oyunun çalıştırılabilir dosyası için otomatik Oyun Modu’nu açabilirsin. Algılama NOVA açıkken çalışır. |
+| Disk alanının nereye gittiğini görmek | **Yavaşlık ve oyun → Hangi klasörler büyüdü?** üzerinden aynı konumda farklı tarihlerde aldığın taramaları karşılaştır. |
+| Son ayarları geri almak | **Sorun giderme → Yaptığım ayarları geri al** bölümünde oturumu ve geri almak istediğin Windows veya NOVA ayarlarını seç. |
+| Birinden yardım istemek | **Sorun giderme → Yardım için rapor hazırla** ile donanım, son ölçüm ve hata özetini önizle. Paylaşmak istediğinde HTML dosyasını kaydet. |
 
 ## Word, Excel ve PowerPoint kurulumu
 
-**Format Sonrası Kurulum → Microsoft Office** kategorisine gir. Word, Excel ve PowerPoint arasından istediklerini işaretle, lisansına uygun **Microsoft 365 Bireysel / Aile** veya **Office Ev 2024** sürümünü seç ve **Seçilenleri kur** düğmesine bas. NOVA seçimlerini tek bir Microsoft Office kurulumuna iletir. Etkinleştirme için seçtiğin sürüme ait lisans gerekir. Office seçimleri kişisel format paketine de kaydedilebilir.
+**Program kur → Microsoft Office** kategorisine gir. Word, Excel ve PowerPoint arasından istediklerini işaretle, lisansına uygun **Microsoft 365 Bireysel / Aile** veya **Office Ev 2024** sürümünü seç ve **Seçilenleri kur** düğmesine bas. NOVA seçimlerini tek bir Microsoft Office kurulumuna iletir. Etkinleştirme için seçtiğin sürüme ait lisans gerekir. Office seçimleri kişisel format paketine de kaydedilebilir.
 
 ## 2.7 sürümündeki yenilikler
 
@@ -37,9 +50,9 @@ Format sonrası her programı ayrı ayrı aramak, Windows ile açılan uygulamal
 ## İlk kullanım
 
 1. [Son sürümün EXE dosyasını indir](https://github.com/harungonultas/nova-optimizer/releases/latest/download/NOVA_Optimizer_v2.exe) ve aç.
-2. Yeni bir Windows kurulumundaysan **Format Sonrası Kurulum** ekranına gir. Programları seçip **Seçilenleri kur** düğmesini kullan.
-3. Bilgisayar yavaşsa **Hızlandırma → Ayrıntılı ölçüm** ile başla. Bir değişiklik uyguladıktan sonra aynı uygulamalar açıkken tekrar ölç.
-4. **Bakım Araçları** bölümünden sadeleştirme, temizlik ve geçmiş ekranlarına eriş. Önceki ekrana dönmek için **‹ Geri** veya **Alt + Sol Ok** kullan.
+2. Yeni bir Windows kurulumundaysan **Program kur** ekranına gir. Programları seçip **Seçilenleri kur** düğmesini kullan.
+3. Bilgisayar yavaşsa **Performansı ölç → Ayrıntılı ölçüm** ile başla. Bir değişiklik uyguladıktan sonra aynı uygulamalar açıkken tekrar ölç.
+4. **Tüm araçlar** bölümünden sadeleştirme, temizlik ve geçmiş ekranlarına eriş. Önceki ekrana dönmek için **‹ Geri** veya **Alt + Sol Ok** kullan.
 
 ### Sistem gereksinimleri
 

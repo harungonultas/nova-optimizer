@@ -1,8 +1,12 @@
 """Geçmiş: NOVA'nın yaptığı her değişiklik ve tek tıkla geri alma."""
+import tkinter as tk
+
+import customtkinter as ctk
+
 from .. import store, util
-from ..theme import I
-from ..widgets import Item, confirm
-from .base import ListDetailPage
+from ..theme import C, I, ui
+from ..widgets import DetailPane, Item, confirm, option_menu
+from .base import ListDetailPage, Page
 from .simplify import store_target
 
 
@@ -43,6 +47,7 @@ class HistoryPage(ListDetailPage):
         d.h1("Değişiklik geçmişi", f"{len(store.history.items)} kayıt, {n} tanesi geri alınabilir.")
         d.p("NOVA'nın yaptığı her değişiklik burada tutulur. Kayıt defteri değişikliklerinde eski değer saklanır ve geri "
             "alınca tam olarak önceki haline döner.")
+        d.buttons([("Birden fazla ayarı geri al", lambda: self.app.show("undo-settings"))])
         d.kv([("Geçmiş dosyası", store.HISTORY_PATH), ("Kayıt dosyası", store.LOG_PATH)], key_w=110)
         d.buttons([("Veri klasörünü aç", lambda: util.open_in_explorer(store.APPDIR)),
                    ("Geçmişi temizle", self.clear_all, "danger")])
@@ -96,3 +101,79 @@ class HistoryPage(ListDetailPage):
             return
         store.history.items = []
         store.history._commit()
+
+
+class UndoSettingsPage(Page):
+    key = "undo-settings"
+    title = "Seçtiğim ayarları geri al"
+    glyph = I.history
+
+    def __init__(self, master, app):
+        super().__init__(master, app)
+        self.detail = DetailPane(self, app)
+        self.detail.pack(fill="both", expand=True)
+        self.busy = False
+        self.report = []
+        self.session = None
+
+    def on_show(self):
+        self.render()
+
+    def render(self):
+        d = self.detail
+        d.clear()
+        d.h1(self.title, "NOVA’yı bir kez açıp kapatana kadar yaptığın değişiklikler bir oturumda toplanır.")
+        if self.report:
+            for title, ok, message in self.report:
+                d.note(f"{title} · {message}", "ok" if ok else "warn")
+        if self.busy:
+            d.p("Seçtiğin ayarlar geri alınıyor…")
+            return
+        groups = {}
+        for entry in reversed(store.history.items):
+            if entry.get("session") and not entry.get("undone") and store.setting_targets(entry.get("undo") or {}):
+                groups.setdefault(entry["session"], []).append(entry)
+        if not groups:
+            d.p("Bu sürümde geri alınabilecek bir ayar değişikliği kaydedilmedi.")
+            d.buttons([("Tüm işlem geçmişini gör", lambda: self.app.show("history"))])
+            return
+        if self.session not in groups:
+            self.session = next(iter(groups))
+        sessions = {f"{entries[0]['time']} · {len(entries)} ayar · {i}. oturum": key
+                    for i, (key, entries) in enumerate(groups.items(), 1)}
+
+        def change(label):
+            self.session = sessions[label]
+            self.render()
+
+        menu = option_menu(d.frame(), values=list(sessions), command=change)
+        menu.set(next(label for label, key in sessions.items() if key == self.session))
+        menu.pack(anchor="w")
+        checks = []
+        for entry in groups[self.session]:
+            var = tk.BooleanVar(master=self, value=False)
+            box = ctk.CTkCheckBox(d.frame(4), text=entry["title"], variable=var, fg_color=C.acc, font=ui(10))
+            box.pack(anchor="w")
+            checks.append((var, entry))
+
+        def restore():
+            selected = [entry for var, entry in checks if var.get()]
+            if not selected:
+                self.app.log("Önce geri almak istediğin ayarları işaretle.", "warn")
+                return
+            if not confirm(self.app, "Ayarları geri al", "\n".join(e["title"] for e in selected), "Geri al"):
+                return
+            self.busy = True
+            self.report = []
+            session = self.session
+            keys = {e["id"] for e in selected}
+            self.render()
+            self.app.bg(lambda: store.history.undo_selected(session, keys), self.finish,
+                        lambda exc: self.finish([("Geri alma", False, str(exc))]))
+
+        d.buttons([("Seçtiğim ayarları geri al", restore, "primary")])
+
+    def finish(self, rows):
+        self.busy = False
+        self.report = rows
+        self.render()

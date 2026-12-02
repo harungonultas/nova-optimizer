@@ -148,7 +148,7 @@ class TweaksPage(ListDetailPage):
                    + ", ".join(t.title for t in dr[:5]), "warn")
             d.buttons([("Geri dönenleri yeniden uygula", lambda: self._bulk(dr, True, "Geri dönen ayarlar"), "primary")])
         d.h2("Profiller")
-        d.p("Profiller bir grup ayarı tek seferde uygular. Soldaki listeden 'Profiller' etiketine tıkla.")
+        d.p("Profiller bir grup ayarı tek seferde uygular. Seçenekler listesinde ‘Profiller’i aç.")
 
     # ------------------------------------------------------------------ detay
     def show_detail(self, it, d, tok):

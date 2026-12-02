@@ -77,7 +77,7 @@ class SettingsPage(ListDetailPage):
         d = self.dp
         d.clear()
         d.h1("Ayarlar", f"{APP_NAME} {VERSION}")
-        d.p("Soldan bir ayar seç.")
+        d.p("Değiştirmek istediğin ayarı listeden seç.")
 
     def show_detail(self, it, d, tok):
         k = it.data["kind"]

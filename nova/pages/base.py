@@ -2,7 +2,7 @@
 import customtkinter as ctk
 
 from ..theme import C, I
-from ..widgets import DetailPane, ListPane
+from ..widgets import DetailPane, ListPane, button
 
 
 class Page(ctk.CTkFrame):
@@ -56,23 +56,55 @@ class ListDetailPage(Page):
     list_width = 340
     empty_glyph = I.info
     empty_title = ""
-    empty_text = "Soldaki listeden bir öğe seçin."
+    empty_text = "Ayrıntıları görmek için listeden bir seçenek seç."
 
     def __init__(self, master, app):
         super().__init__(master, app)
         self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
         self.lp = ListPane(self, self.list_title or self.title, self._select, self._toggle,
                            chips=self.get_chips(), actions=self.get_actions(), searchable=self.searchable,
                            placeholder=self.placeholder, width=self.list_width)
         self.lp.on_user_select = lambda previous: self.app.remember_selection(self.key, previous)
-        self.lp.grid(row=0, column=0, sticky="ns")
-        ctk.CTkFrame(self, fg_color=C.line, width=1, corner_radius=0).grid(row=0, column=0, sticky="nse")
+        self.lp.grid(row=1, column=0, sticky="ns")
+        self.divider = ctk.CTkFrame(self, fg_color=C.line, width=1, corner_radius=0)
+        self.divider.grid(row=1, column=0, sticky="nse")
         self.dp = DetailPane(self, app)
-        self.dp.grid(row=0, column=1, sticky="nsew")
+        self.dp.grid(row=1, column=1, sticky="nsew")
+        self.compact = False
+        self.list_open = False
+        self.pane_switch = button(self, "Seçenekleri göster", self._switch_view)
+        self.bind("<Configure>", self._resize, add="+")
         self.items = []
         self._pending_focus = None
         self._loading = False
+
+    def _resize(self, event):
+        compact = event.width / self._get_widget_scaling() < 700
+        if compact != self.compact:
+            self.compact = compact
+            self._layout()
+
+    def _switch_view(self):
+        self.list_open = not self.list_open
+        self._layout()
+
+    def _layout(self):
+        if not self.compact:
+            self.pane_switch.grid_remove()
+            self.lp.grid(row=1, column=0, columnspan=1, sticky="ns")
+            self.divider.grid()
+            self.dp.grid(row=1, column=1, columnspan=1, sticky="nsew")
+            return
+        self.divider.grid_remove()
+        self.pane_switch.configure(text="Ayrıntıya dön" if self.list_open else "Seçenekleri göster")
+        self.pane_switch.grid(row=0, column=0, columnspan=2, sticky="w", padx=12, pady=5)
+        if self.list_open:
+            self.dp.grid_remove()
+            self.lp.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        else:
+            self.lp.grid_remove()
+            self.dp.grid(row=1, column=0, columnspan=2, sticky="nsew")
 
     def get_chips(self):
         return []
@@ -120,6 +152,9 @@ class ListDetailPage(Page):
         d.empty(self.empty_glyph, self.empty_title or self.title, self.empty_text)
 
     def _select(self, it):
+        if self.compact and self.list_open:
+            self.list_open = False
+            self._layout()
         d = self.dp
         tok = d.clear()
         self.show_detail(it, d, tok)
@@ -165,4 +200,6 @@ class ListDetailPage(Page):
 
     def focus_search(self):
         if hasattr(self.lp, "search"):
+            if self.compact and not self.list_open:
+                self._switch_view()
             self.lp.search.focus_set()

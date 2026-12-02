@@ -30,20 +30,22 @@ from .pages.power import PowerPage
 from .pages.apps import AppsPage
 from .pages.hardware import HardwarePage
 from .pages.repair import RepairPage
-from .pages.history import HistoryPage
+from .pages.history import HistoryPage, UndoSettingsPage
 from .pages.diagnostics import DiagnosticsPage
 from .pages.risky import RiskyPage
 from .pages.settings import AboutPage, SettingsPage
 from .pages.setup import SetupPage
 from .pages.performance import PerformancePage
-from .pages.maintenance import MaintenancePage
+from .pages.maintenance import GROUPS, MaintenancePage
+from .pages.format_tools import ChecklistPage, DriverDiagnosisPage, RestartCenterPage
 from .pages.simplify import SimplifyPage
 from .pages.format_plan import FormatPlanPage
 
 PAGES = [DashboardPage, DiagnosticsPage, GamePage, TweaksPage, CleanPage, StartupPage, ServicesPage, TasksPage,
          NetworkPage, SecurityPage, PowerPage, AppsPage, HardwarePage, RepairPage, RiskyPage, HistoryPage]
 BOTTOM_PAGES = [SettingsPage]
-ALL_PAGES = PAGES + BOTTOM_PAGES + [SetupPage, PerformancePage, MaintenancePage, AboutPage, SimplifyPage, FormatPlanPage]
+ALL_PAGES = PAGES + BOTTOM_PAGES + [SetupPage, PerformancePage, MaintenancePage, AboutPage, SimplifyPage, FormatPlanPage,
+                                    UndoSettingsPage, ChecklistPage, DriverDiagnosisPage, RestartCenterPage]
 
 
 def resource(name):
@@ -350,15 +352,12 @@ class App(ctk.CTk):
         ctk.CTkFrame(menu, fg_color=C.line2, height=1).pack(fill="x", padx=16, pady=(0, 9))
 
         entries = (
-            ("dash", "Performans Konsolu"), ("performance", "Hızlandırma"),
-            ("clean", "Temizlik"), ("tweaks", "Optimizasyon"), ("game", "Oyun Modu"),
+            ("dash", "Performans Konsolu"), ("setup", "Program kur"), ("maintenance", "Tüm araçlar"),
+            ("performance", "Performansı ölç"), ("clean", "Disk temizliği"), ("game", "Oyun Modu"),
+            ("tweaks", "Windows ayarları"), ("settings", "NOVA ayarları"), ("about", "Hakkında"),
         )
         for key, label in entries:
             self._rail_button(menu, label, self.page_classes[key].glyph, lambda k=key: self.show(k), key)
-        self._rail_button(menu, "Bakım Araçları", I.repair, lambda: self.show("maintenance"), "maintenance")
-        self._rail_button(menu, "Format Sonrası Kurulum", I.apps, lambda: self.show("setup"), "setup")
-        self._rail_button(menu, "Ayarlar", I.settings, lambda: self.show("settings"), "settings")
-        self._rail_button(menu, "Hakkında", I.info, lambda: self.show("about"), "about")
 
         footer = ctk.CTkFrame(rail, fg_color="transparent")
         footer.grid(row=2, column=0, sticky="ew", padx=16, pady=(8, 16))
@@ -431,7 +430,10 @@ class App(ctk.CTk):
 
     def _update_navigation(self):
         self.back_button.configure(state="normal" if self.back_stack else "disabled")
-        self.nav_caption.configure(text=self.page_classes[self.current].title)
+        title = self.page_classes[self.current].title
+        if self.current not in self.rail_btns:
+            title = "Tüm araçlar  ›  " + title
+        self.nav_caption.configure(text=title)
         if self.current == "dash" and not self.back_stack:
             self.navigation.grid_remove()
         else:
@@ -471,7 +473,7 @@ class App(ctk.CTk):
         page = self.pages[key]
         page.tkraise()
         for k, (button_widget, marker, stripe) in self.rail_btns.items():
-            selected = k == key
+            selected = k == (key if key in self.rail_btns else "maintenance")
             highlight = C.warn_bg if selected else C.rail
             button_widget.configure(fg_color=highlight if selected else "transparent",
                                     text_color=C.fg)
@@ -495,7 +497,8 @@ class App(ctk.CTk):
         if getattr(self, "_palette", None) and self._palette.winfo_exists():
             self._palette.focus_force()
             return
-        index = []
+        index = [(title, group, key, item) for group, entries in GROUPS.items()
+                 for key, item, title, _ in entries]
         for cls in ALL_PAGES:
             index.append((cls.title, "Sayfa", cls.key, None))
             for title, key in cls.search_index():
@@ -682,6 +685,7 @@ class App(ctk.CTk):
                        "Önceki oturumda Oyun Modu kapatılmadan uygulama kapanmış. Duraklatılan servisler ve "
                        "güç planı şimdi eski haline getirilsin mi?", "Eski haline getir"):
                 self.game.deactivate()
+        self.game.start_monitor()
 
     def on_close(self):
         if store.config.get("close_to_tray") and self.tray:
@@ -690,7 +694,7 @@ class App(ctk.CTk):
         self.quit_app()
 
     def quit_app(self):
-        if any(getattr(self.pages.get(key), "busy", False) for key in ("setup", "simplify", "format-plan")):
+        if any(getattr(self.pages.get(key), "busy", False) for key in ("setup", "simplify", "format-plan", "undo-settings")):
             self.log("İşlem sürüyor. NOVA’yı kapatmadan önce tamamlanmasını bekle.", "warn")
             return
         if self._quitting:
@@ -700,8 +704,7 @@ class App(ctk.CTk):
             page.record_stop.set()
             self.after(250, self.quit_app)
             return
-        if self.game.active:
-            self.game.deactivate(blocking=True)
+        self.game.shutdown()
         self._quitting = True
         try:
             if self.tray:

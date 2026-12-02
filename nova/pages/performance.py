@@ -7,7 +7,7 @@ from statistics import mean
 
 import psutil
 
-from .. import store, util
+from .. import store, support_report, util
 from ..theme import I
 from ..widgets import DetailPane
 from .base import Page
@@ -136,6 +136,10 @@ class PerformancePage(Page):
         self.busy = False
         if result is not None:
             self.current = result
+            try:
+                store.config.set("latest_performance", support_report.measurement_summary(result))
+            except OSError as exc:
+                self.error = f"Son ölçüm diske yazılamadı: {exc}"
             if result.duration not in self.baselines:
                 self._save_baseline(result)
         self._render()

@@ -36,7 +36,12 @@ class LiveWindowsTests(unittest.TestCase):
         ctk.set_widget_scaling(1.5)
         cls.context.callback(ctk.set_widget_scaling, 1.0)
         cls.app = App()
-        cls.context.callback(cls.app.quit_app)
+        def close_window():
+            for timer in cls.app.tk.call("after", "info"):
+                cls.app.tk.call("after", "cancel", timer)
+            cls.app.quit_app()
+
+        cls.context.callback(close_window)
         cls.app.geometry("980x520+0+0")
         cls.errors = []
         cls.app.report_callback_exception = lambda typ, value, tb: cls.errors.append(str(value))
@@ -74,6 +79,32 @@ class LiveWindowsTests(unittest.TestCase):
             self.assertEqual(store.config.get("setup_queue")["pending"], [])
         page.category.set("Tüm kategoriler")
         page._apply_selection(set())
+
+    def test_task_menu_navigation_and_back(self):
+        app = self.app
+        app.show("maintenance")
+        hub = app.pages["maintenance"]
+        for group, key in (("Format ve kurulum", ("format-checklist", None)),
+                           ("Sorun giderme", ("undo-settings", None))):
+            app.show("maintenance", group)
+            app.update()
+            hub.tool_buttons[key].invoke()
+            self.assertEqual(app.current, key[0])
+            app.go_back()
+            self.assertEqual((app.current, hub.group), ("maintenance", group))
+
+    def test_narrow_list_and_details(self):
+        self.app.show("history")
+        page = self.app.pages["history"]
+        self.wait_for(lambda: page.compact and not page._loading)
+        self.assertTrue(page.dp.winfo_ismapped())
+        page.pane_switch.invoke()
+        self.app.update()
+        self.assertTrue(page.lp.winfo_ismapped())
+        self.assertFalse(page.dp.winfo_ismapped())
+        page.pane_switch.invoke()
+        self.app.update()
+        self.assertTrue(page.dp.winfo_ismapped())
 
     def test_setup_search_and_back(self):
         app = self.app

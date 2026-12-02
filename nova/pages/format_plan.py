@@ -9,6 +9,7 @@ from ..theme import ACCENTS, C, I, ui
 from ..tweaks_data import BY_ID
 from ..widgets import DetailPane, confirm
 from .base import Page
+from .format_inspection import installed_packages
 from .setup_catalog import CATALOG
 from .tweaks import RESTART_TEXT, apply_tweak
 
@@ -118,6 +119,9 @@ class FormatPlanPage(Page):
         self.loaded_plan = None
         self.busy = False
         self.tweak_choices = {}
+        self.staged_packages = set()
+        self.detected = set()
+        self.scanning = False
         self._render()
 
     def on_show(self):
@@ -126,10 +130,12 @@ class FormatPlanPage(Page):
 
     def _packages(self):
         setup = self.app.pages.get("setup")
-        return setup._selected_ids() if setup else set()
+        return setup._selected_ids() if setup else self.staged_packages
 
     def _refresh_packages(self):
-        self.package_summary.configure(text=f"Kurulum kataloğunda {len(self._packages())} program seçili.")
+        selected = self._packages()
+        names = [name for key, name in PACKAGE_NAMES.items() if key in selected]
+        self.package_summary.configure(text=f"Seçilen programlar ({len(names)}) · " + (", ".join(names) or "Henüz seçim yok."))
 
     def _render(self):
         d = self.pane
@@ -139,6 +145,11 @@ class FormatPlanPage(Page):
                    ("Program seçimine git", lambda: self.app.show("setup"))])
         self.package_summary = d.p("")
         self._refresh_packages()
+        self.scan_button, self.add_button = d.buttons([("Yüklü programları bul", self._scan_installed),
+                                                       ("Bulunanları seçime ekle", self._add_installed)])
+        self.scan_button.configure(state="disabled" if self.scanning else "normal")
+        self.add_button.configure(state="normal" if self.detected else "disabled")
+        self.scan_status = d.p(self._detected_summary() if self.detected else "")
         d.h2("Pakete eklenecek Windows ayarları")
         area = d.frame(4)
         for key in SAFE_TWEAK_IDS:
@@ -168,6 +179,40 @@ class FormatPlanPage(Page):
     @staticmethod
     def _format(value):
         return ("Açık" if value else "Kapalı") if type(value) is bool else value
+
+    def _detected_summary(self):
+        names = [name for key, name in PACKAGE_NAMES.items() if key in self.detected]
+        return "Bu bilgisayarda bulunanlar · " + ", ".join(names) if names else "Katalogla eşleşen program bulunamadı."
+
+    def _scan_installed(self):
+        if self.scanning:
+            return
+        self.scanning = True
+        self.scan_button.configure(state="disabled")
+        self.add_button.configure(state="disabled")
+        self.scan_status.configure(text="Yüklü programlar kurulum kataloğuyla karşılaştırılıyor…")
+
+        def finish(found, note):
+            self.scanning = False
+            self.detected = found
+            self.scan_button.configure(state="normal")
+            self.add_button.configure(state="normal" if found else "disabled")
+            self.scan_status.configure(text="\n".join(filter(None, (self._detected_summary(), note))))
+
+        self.app.bg(installed_packages, lambda result: finish(*result),
+                    lambda exc: finish(set(), f"Programlar okunamadı: {exc}"))
+
+    def _add_installed(self):
+        setup = self.app.pages.get("setup")
+        if setup and setup.busy:
+            self.app.log("Mevcut kurulumun tamamlanmasını bekle.", "warn")
+            return
+        if setup:
+            setup._apply_selection(self.detected, replace=False)
+        else:
+            self.staged_packages.update(self.detected)
+        self._refresh_packages()
+        self.scan_status.configure(text="Bulunanlar seçime eklendi. Program seçimi ekranında listeyi düzenleyebilirsin.")
 
     def _save(self):
         path = filedialog.asksaveasfilename(parent=self.app, defaultextension=".json", initialfile="nova-format.json",

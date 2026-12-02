@@ -27,6 +27,7 @@ DEFAULTS = {
 }
 
 _lock = threading.RLock()
+SESSION_ID = uuid.uuid4().hex
 
 
 def _load(path, default):
@@ -90,6 +91,7 @@ class History:
     def __init__(self):
         self.items = _load(HISTORY_PATH, [])
         self.listeners = []
+        self._undo_lock = threading.RLock()
 
     def _commit(self):
         with _lock:
@@ -102,7 +104,7 @@ class History:
 
     def add(self, title, detail="", undo=None, tag=None, *, reinstall=None):
         e = {"id": uuid.uuid4().hex[:10], "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-             "title": title, "detail": detail, "undo": undo, "undone": False, "tag": tag}
+             "session": SESSION_ID, "title": title, "detail": detail, "undo": undo, "undone": False, "tag": tag}
         if reinstall:
             e["reinstall"] = reinstall
         with _lock:
@@ -123,14 +125,49 @@ class History:
 
     def undo(self, entry):
         """Kaydı geri alır. (başarılı, mesaj) döndürür."""
-        u = entry.get("undo")
-        if not u or entry.get("undone"):
-            return False, "Bu işlem geri alınamaz ya da zaten geri alındı."
-        ok, msg = apply_undo(u)
-        if ok:
-            entry["undone"] = True
-            self._commit()
-        return ok, msg
+        with self._undo_lock:
+            u = entry.get("undo")
+            if not u or entry.get("undone") or entry not in self.items:
+                return False, "Bu işlem geri alınamaz ya da zaten geri alındı."
+            ok, msg = apply_undo(u)
+            if ok:
+                entry["undone"] = True
+                self._commit()
+            return ok, msg
+
+    def undo_selected(self, session, selected):
+        """Restore settings newest-first, keeping later unselected edits intact."""
+        rows = []
+        newer = set()
+        with self._undo_lock:
+            for entry in reversed(list(self.items)):
+                if entry.get("undone"):
+                    continue
+                targets = setting_targets(entry.get("undo") or {})
+                if entry.get("session") == session and entry["id"] in selected and targets:
+                    if targets & newer:
+                        ok, msg = False, "Aynı ayar daha sonra değişti. Önce sonraki değişikliği geri al."
+                    else:
+                        ok, msg = self.undo(entry)
+                    rows.append((entry["title"], ok, msg))
+                    if ok:
+                        continue
+                newer.update(targets)
+        return rows
+
+
+def setting_targets(undo):
+    kind = undo.get("kind")
+    if kind == "reg":
+        return {("reg", op["hive"].upper(), op["path"].casefold(), (op["name"] or "").casefold())
+                for op in undo["ops"]}
+    if kind == "config":
+        return {("config", key) for key in undo["values"]}
+    if kind == "multi":
+        parts = [setting_targets(part) for part in undo["parts"]]
+        if parts and all(parts):
+            return set().union(*parts)
+    return set()
 
 
 def apply_undo(u):
